@@ -23,3 +23,16 @@ export function safeText(value) {
     if (typeof value === 'string') return value;
     return JSON.stringify(value, null, 2);
 }
+
+/** 归一化换行：
+ *  - 真实 CRLF / CR 统一成 LF；
+ *  - 工具结果有时是未解析的 JSON 字符串，里面的字面量 \r\n、\n、\t 还原成真实字符，
+ *    否则界面上会显示成一整行反斜杠。
+ *  注意：只用于纯文本展示（工具输入/输出），不要用在源码字符串上，
+ *  否则代码里的 '\n' 字面量会被改坏。 */
+export function normalizeNewlines(text) {
+    let s = String(text == null ? '' : text);
+    s = s.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    s = s.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+    return s;
+}

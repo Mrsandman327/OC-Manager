@@ -606,6 +606,28 @@ oc-context-menu::part(icon-import) {
     text-align: left;
     font-family: "SF Mono", "Cascadia Code", monospace;
 }
+/* ===== Code Mode 代码高亮（core/highlight.js 输出） ===== */
+/* 代码块需要独立滚动：.oc-message pre 的 overflow: hidden 特异性更高，
+   必须用 .oc-message pre.oc-tool-code 才能覆盖；white-space: pre 让长行横向滚动而不是折行。 */
+.oc-message pre.oc-tool-code {
+    max-height: 420px;
+    overflow: auto;
+    white-space: pre;
+    word-break: normal;
+}
+.oc-tool-code .tok-com { color: var(--text-muted); font-style: italic; }
+.oc-tool-code .tok-str { color: #0a7d5a; }
+.oc-tool-code .tok-kw  { color: #9b2393; }
+.oc-tool-code .tok-lit { color: #9b2393; }
+.oc-tool-code .tok-num { color: #a65d00; }
+.oc-tool-code .tok-fn  { color: #0066cc; }
+[data-theme="dark"] .oc-tool-code .tok-com { color: #8e8e93; }
+[data-theme="dark"] .oc-tool-code .tok-str { color: #7ee2a8; }
+[data-theme="dark"] .oc-tool-code .tok-kw  { color: #ff7ab2; }
+[data-theme="dark"] .oc-tool-code .tok-lit { color: #ff7ab2; }
+[data-theme="dark"] .oc-tool-code .tok-num { color: #f2b56b; }
+[data-theme="dark"] .oc-tool-code .tok-fn  { color: #79c0ff; }
+
 /* ===== 消息卡片内部的操作行 =====
    操作行是卡片文档流里的最后一行（render.js 里 append 到 .oc-message 末尾），
    因此卡片高度自然多出一行，不需要任何外边距让位，也不会压住下一条消息。
@@ -928,8 +950,11 @@ oc-context-menu::part(icon-import) {
 }
 .oc-tool-io pre, .oc-tool-io code {
     margin: 0;
+    /* 工具输入/输出：保留原始换行，同时长行自动折行。
+       \r\n / 字面量 \n 的还原在 render.js 的 normalizeToolText() 里做。 */
     white-space: pre-wrap;
     word-break: break-word;
+    overflow-wrap: anywhere;
     overflow-x: auto;
     font-family: "SF Mono", "Cascadia Code", "Fira Code", "Consolas", monospace;
     font-size: 11px;

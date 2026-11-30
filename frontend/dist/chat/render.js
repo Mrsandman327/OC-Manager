@@ -10,13 +10,15 @@
 // ============================================================
 
 import { store, currentDir } from '../core/state.js';
-import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, extractPartText, isInternalUserMessage, normalizeMessageItem, setUpdateModelInfoHandler, modelDisplayLabel, resolveKnownValue, syncVariantSelect, makeMessageCursor } from '../core/utils.js';
+import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, normalizeNewlines, extractPartText, isInternalUserMessage, normalizeMessageItem, setUpdateModelInfoHandler, modelDisplayLabel, resolveKnownValue, syncVariantSelect, makeMessageCursor } from '../core/utils.js';
 // Markdown 清洗统一走 core/sanitize.js 的白名单实现（含 href 协议校验）
 import { sanitizeMarkedHtml } from '../core/sanitize.js';
 // 本地图片：把 Markdown 里的 C:\... / file:// / 相对路径替换为 data URL
 import { hydrateLocalImages } from '../core/local-images.js';
 // 时间/数字格式化统一走 core/format.js
 import { formatToolDuration, formatCompactNumber, formatDateTime } from '../core/format.js';
+// Code Mode 的 execute 脚本：轻量语法高亮（无第三方依赖）
+import { highlightCode } from '../core/highlight.js';
 // isInternalInstructionMessage：识别服务端注入的内部指令/合成消息（如 "Instructions updated:" 的
 // Code Mode 目录），只在渲染层跳过（数据仍保留在缓存），判定依据见 v2compat.js 的函数注释。
 import { isInternalInstructionMessage } from '../core/v2compat.js';
@@ -1858,8 +1860,13 @@ export function renderTool(part) {
             inputDiv.className = 'oc-tool-io oc-tool-input';
             if (isShell && state.input.command) {
                 inputDiv.innerHTML = `<div class="oc-tool-io-label">命令</div><pre><code>${escapeHtml(state.input.command)}</code></pre>`;
+            } else if (isCodeModeExecute(part)) {
+                // Code Mode 的 execute：直接显示脚本本体并做轻量高亮，
+                // 不再把整个 { code: "..." } 转义成一行难读的 JSON 字符串。
+                const code = String(state.input.code || '');
+                inputDiv.innerHTML = `<div class="oc-tool-io-label">代码</div><pre class="oc-tool-code"><code>${highlightCode(code)}</code></pre>`;
             } else {
-                inputDiv.innerHTML = `<div class="oc-tool-io-label">输入</div><pre><code>${escapeHtml(safeText(state.input))}</code></pre>`;
+                inputDiv.innerHTML = `<div class="oc-tool-io-label">输入</div><pre><code>${escapeHtml(normalizeNewlines(safeText(state.input)))}</code></pre>`;
             }
             body.appendChild(inputDiv);
         }

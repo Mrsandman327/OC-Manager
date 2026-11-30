@@ -11,10 +11,10 @@ import { showToast } from '../components/toast.js';
 import { emptyHtml } from '../components/empty.js';
 // HTML 转义等纯函数已移到 core/escape.js。
 // 这里同时导入（本文件内部还要用）并原样转出（既有模块仍从 utils 导入），作为兼容层。
-import { escapeHtml, escapeAttr, safeText } from './escape.js';
+import { escapeHtml, escapeAttr, safeText, normalizeNewlines } from './escape.js';
 
 export { showToast };
-export { escapeHtml, escapeAttr, safeText };
+export { escapeHtml, escapeAttr, safeText, normalizeNewlines };
 
 // DOM 快捷引用
 export const $ = (sel) => document.querySelector(sel);
