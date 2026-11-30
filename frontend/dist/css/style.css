@@ -104,7 +104,7 @@
 /* ========== CSS 变量 — 深色主题 (Apple 暗色覆盖) ========== */
 [data-theme="dark"] {
     --bg-primary: #1a1a1c;
-    --bg-secondary: #fafafa;
+    --bg-secondary: #242426;
     --bg-card: #2a2a2c;
     --bg-card-hover: #303032;
     --bg-input: #2a2a2c;
