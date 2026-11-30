@@ -9,10 +9,14 @@
     --accent-hover: #0077ed;
     --accent-glow: rgba(0, 102, 204, 0.15);
     --accent-ghost: rgba(0, 102, 204, 0.06);
+    /* 运行中状态色：与主色解耦。以后调整品牌色时，运行中的蓝不受影响，
+       与完成(绿)/失败(红)/中断(橙)保持同一套语义色板。 */
+    --running: #0066cc;
+    --running-ghost: rgba(0, 102, 204, 0.08);
 
     /* 表面 */
     --bg-primary: #ffffff;
-    --bg-secondary: #f5f5f7;
+    --bg-secondary: #fafafa;
     --bg-card: #ffffff;
     --bg-card-hover: #f5f5f7;
     --bg-input: #fff;
@@ -100,7 +104,7 @@
 /* ========== CSS 变量 — 深色主题 (Apple 暗色覆盖) ========== */
 [data-theme="dark"] {
     --bg-primary: #1a1a1c;
-    --bg-secondary: #242426;
+    --bg-secondary: #fafafa;
     --bg-card: #2a2a2c;
     --bg-card-hover: #303032;
     --bg-input: #2a2a2c;
@@ -126,6 +130,9 @@
     --accent-hover: #40a5ff;
     --accent-glow: rgba(41, 151, 255, 0.15);
     --accent-ghost: rgba(41, 151, 255, 0.08);
+    /* 运行中状态色（深色主题用更亮的蓝，保证在深底上可辨） */
+    --running: #2997ff;
+    --running-ghost: rgba(41, 151, 255, 0.12);
 
     --success: #30d158;
     --success-bg: rgba(48, 209, 88, 0.12);
@@ -1231,7 +1238,7 @@ button.oc-head-icon-btn svg {
     flex-shrink: 0;
 }
 .oc-subtask-status-badge.status-completed::before { background: var(--success); }
-.oc-subtask-status-badge.status-running::before   { background: var(--accent); }
+.oc-subtask-status-badge.status-running::before   { background: var(--running); }
 .oc-subtask-status-badge.status-error::before     { background: var(--danger); }
 .oc-subtask-status-badge.status-interrupt::before { background: var(--warning); }
 .oc-subtask-status-badge.status-pending::before,
@@ -1363,7 +1370,7 @@ button.oc-head-icon-btn svg {
     flex-shrink: 0;
 }
 .subtask-status-badge[data-status="completed"] { background: var(--success-bg); color: var(--success); }
-.subtask-status-badge[data-status="running"]   { background: var(--accent-ghost); color: var(--accent); }
+.subtask-status-badge[data-status="running"]   { background: var(--running-ghost); color: var(--running); }
 .subtask-status-badge[data-status="error"]     { background: var(--danger-bg); color: var(--danger); }
 .subtask-status-badge[data-status="interrupt"] { background: var(--warning-bg); color: var(--warning); }
 /* ── 会话搜索栏（默认收起，点击标题行搜索图标展开） ── */

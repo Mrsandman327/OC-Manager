@@ -128,7 +128,7 @@ SHEET.replaceSync(`
     transition: opacity .12s ease;
 }
 :host([run-status]) .dot { display: block; }
-:host([run-status="running"]) .dot { background: var(--accent); }
+:host([run-status="running"]) .dot { background: var(--running); }
 :host([run-status="succeeded"]) .dot { background: var(--success); }
 /* completed 为历史别名，保留兼容 */
 :host([run-status="completed"]) .dot { background: var(--success); }

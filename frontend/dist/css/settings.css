@@ -1093,7 +1093,7 @@
     flex-shrink: 0;
     background: var(--text-muted);
 }
-.oc-schedule-dot.running { background: var(--accent); }
+.oc-schedule-dot.running { background: var(--running); }
 .oc-schedule-dot.paused { background: var(--warning); }
 .oc-schedule-dot.done { background: var(--success); }
 .oc-schedule-dot.error { background: var(--danger); }

@@ -912,7 +912,7 @@ oc-context-menu::part(icon-import) {
 .oc-tool-status.ok::before { background: var(--success); }
 .oc-tool-status.err::before { background: var(--danger); }
 .oc-tool-status.interrupt::before { background: var(--warning); }
-.oc-tool-status.running::before { background: var(--accent); }
+.oc-tool-status.running::before { background: var(--running); }
 .oc-tool-status.pending::before,
 .oc-tool-status.skipped::before { background: var(--text-muted); }
 .oc-tool-duration { font-size: 11px; font-weight: 400; color: var(--text-muted); flex-shrink: 0; margin-left: 6px; font-variant-numeric: tabular-nums; }
