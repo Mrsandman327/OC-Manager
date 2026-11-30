@@ -82,6 +82,10 @@ func defaultFilePreviewTypeMap() map[string]FilePreviewTypeConfig {
 		{Name: "json", PreviewKind: "code", Previewable: true, DefaultMode: "edit", Extensions: []string{".json", ".jsonc"}},
 		{Name: "csv", PreviewKind: "csv", Previewable: true, DefaultMode: "edit", Extensions: []string{".csv"}},
 		{Name: "spreadsheet", PreviewKind: "spreadsheet", Previewable: true, DefaultMode: "preview", Extensions: []string{".xlsx", ".xls"}},
+		// Word：只支持 OOXML 的 .docx；旧二进制 .doc 仍按 binary 处理
+		{Name: "document", PreviewKind: "document", Previewable: true, DefaultMode: "preview", Extensions: []string{".docx"}},
+		// PPT：vue-office/pptx 支持 .pptx；旧 .ppt 能尝试解析，失败会提示无法预览
+		{Name: "presentation", PreviewKind: "presentation", Previewable: true, DefaultMode: "preview", Extensions: []string{".pptx", ".ppt"}},
 		{Name: "image", PreviewKind: "image", Previewable: true, DefaultMode: "preview", Extensions: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}},
 		{Name: "video", PreviewKind: "video", Previewable: true, DefaultMode: "preview", Extensions: []string{".mp4", ".webm", ".mov", ".m4v"}},
 		{Name: "audio", PreviewKind: "audio", Previewable: true, DefaultMode: "preview", Extensions: []string{".mp3", ".wav", ".ogg", ".m4a", ".flac"}},

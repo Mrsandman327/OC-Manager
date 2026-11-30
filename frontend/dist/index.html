@@ -25,6 +25,17 @@
     <link rel="stylesheet" href="/css/field.css" />
     <script src="/lib/marked.min.js"></script>
     <script src="/lib/qrcode.min.js"></script>
+    <!-- Office 预览：Word / Excel 用 @js-preview/*，PPT 用 pptx-preview，
+         三个都是原生 JS，不依赖 Vue。 -->
+    <!-- Word / Excel：官方非 Vue 版本 @js-preview/*，API 是 init(dom).preview(ArrayBuffer)。
+         它们的 UMD 内部有 Node 兼容代码，会在加载阶段访问 process，必须先补一个空对象。 -->
+    <script>window.process = window.process || { env: {} };</script>
+    <link rel="stylesheet" href="/lib/js-preview-docx.css" />
+    <link rel="stylesheet" href="/lib/js-preview-excel.css" />
+    <script src="/lib/js-preview-docx.umd.js"></script>
+    <script src="/lib/js-preview-excel.umd.js"></script>
+    <!-- PPT：pptx-preview 是纯前端原生 JS 库，不再依赖 Vue -->
+    <script src="/lib/pptx-preview.umd.js"></script>
 </head>
 <body>
     <!-- 内联 SVG 图标 sprite：按钮通过 <use href="#i-xxx"> 引用，避免 emoji -->

@@ -1501,6 +1501,53 @@ body.fb-term-resizing .fb-term-host { pointer-events: none; }
     padding: 4px 0;
     color: var(--text-secondary);
 }
+
+/* ===== Office 预览（vue-office：Word / Excel / PPT） =====
+   外层 wrap 负责「sheet 切换栏 + 组件」的纵向布局，宿主容器自己滚动。
+   Excel 必须由 x-spreadsheet 内部滚动；外层再滚动会出现两条滚动条。 */
+.file-browser-office-wrap {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+.file-browser-office-host {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow: auto;
+    background: #fff;
+}
+.file-browser-office-host--spreadsheet {
+    overflow: hidden;
+}
+.file-browser-office-host > div {
+    height: 100%;
+}
+/* ===== Office 预览（@js-preview：Word / Excel） =====
+   官方 CSS 负责组件内部布局与滚动，这里只提供撑满的宿主。 */
+.file-browser-jspreview-wrap {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+.file-browser-jspreview-host {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+}
+
+/* PPT：pptx-preview 自己渲染幻灯片与滚动 */
+.file-browser-pptx-host {
+    height: 100%;
+    width: 100%;
+    min-height: 0;
+    overflow: auto;
+    background: var(--bg-secondary);
+}
+
 /* ===== Git 编辑器 diff 视图（左右双 CodeMirror 编辑器）===== */
 .file-browser-diff-wrap {
     display: flex;

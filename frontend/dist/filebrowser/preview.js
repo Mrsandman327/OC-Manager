@@ -663,6 +663,79 @@ export async function renderHtmlPreview(item, readData, isCurrentRequest) {
     iframe.src = blobURL;
 }
 
+/** 读取二进制文件为 Uint8Array（Excel / Word 预览共用）。 */
+async function readFileBytes(rootDir, relPath) {
+    var raw = await api.ReadBrowserRawBase64(rootDir, relPath);
+    var b64 = (raw && raw.base64) || '';
+    if (!b64) throw new Error('文件内容为空');
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+}
+
+/** Word / Excel：用官方 @js-preview/* 的原生 API 渲染。
+ *  官方对非 Vue 项目的入口是 init(dom) → preview(ArrayBuffer)，不依赖 Vue 运行时。 */
+async function renderJsPreview(kind, item, bodyEl, isCurrentRequest) {
+    var lib = kind === 'excel' ? window.jsPreviewExcel : window.jsPreviewDocx;
+    var name = kind === 'excel' ? '@js-preview/excel' : '@js-preview/docx';
+    if (!lib || typeof lib.init !== 'function') {
+        bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>' + name + ' 未加载。</p></div>';
+        return;
+    }
+    var bytes;
+    try {
+        bytes = await readFileBytes(store.fileBrowserState.rootDir, item.path);
+    } catch (e) {
+        bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>读取文件失败：' + escapeHtml(String(e && e.message || e)) + '</p></div>';
+        return;
+    }
+    if (isCurrentRequest && !isCurrentRequest()) return;
+
+    bodyEl.innerHTML = '<div class="file-browser-jspreview-wrap">' +
+        '<div class="file-browser-jspreview-host"></div>' +
+        '</div>';
+    var wrap = bodyEl.querySelector('.file-browser-jspreview-wrap');
+    var host = bodyEl.querySelector('.file-browser-jspreview-host');
+    try {
+        var previewer = lib.init(host);
+        await previewer.preview(bytes.buffer);
+        if (isCurrentRequest && !isCurrentRequest()) return;
+    } catch (e) {
+        bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>无法解析该文件：' + escapeHtml(String(e && e.message || e)) + '</p></div>';
+    }
+}
+
+/** PPT：pptx-preview（原生 JS，不依赖 Vue）。 */
+async function renderPptxPreview(item, bodyEl, isCurrentRequest) {
+    var lib = window.pptxPreview;
+    if (!lib || typeof lib.init !== 'function') {
+        bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>PPT 解析库未加载（lib/pptx-preview.umd.js）。</p></div>';
+        return;
+    }
+    var bytes;
+    try {
+        bytes = await readFileBytes(store.fileBrowserState.rootDir, item.path);
+    } catch (e) {
+        bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>读取文件失败：' + escapeHtml(String(e && e.message || e)) + '</p></div>';
+        return;
+    }
+    if (isCurrentRequest && !isCurrentRequest()) return;
+
+    bodyEl.innerHTML = '<div class="file-browser-pptx-host"></div>';
+    var host = bodyEl.querySelector('.file-browser-pptx-host');
+    try {
+        var previewer = lib.init(host, {
+            width: host.clientWidth || 960,
+            height: host.clientHeight || 540
+        });
+        await previewer.preview(bytes.buffer);
+        if (isCurrentRequest && !isCurrentRequest()) return;
+    } catch (e) {
+        bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>无法解析该 PPT 文件：' + escapeHtml(String(e && e.message || e)) + '</p></div>';
+    }
+}
+
 export async function renderTextualFilePreview(item, meta, readData, ext, isCurrentRequest) {
     var state = store.fileBrowserState;
     var bodyEl = document.getElementById('filePreviewBody');
@@ -1017,10 +1090,15 @@ export async function renderFilePreview(item, options) {
             return;
         }
         if (previewKind === 'spreadsheet') {
-            bodyEl.innerHTML = '<div class="file-browser-unsupported">' +
-                '<p>当前版本未启用 Excel 在线预览。</p>' +
-                '<p>文件：' + escapeHtml(item.name) + '</p>' +
-                '</div>';
+            await renderJsPreview('excel', item, bodyEl, isCurrentRequest);
+            return;
+        }
+        if (previewKind === 'document') {
+            await renderJsPreview('docx', item, bodyEl, isCurrentRequest);
+            return;
+        }
+        if (previewKind === 'presentation') {
+            await renderPptxPreview(item, bodyEl, isCurrentRequest);
             return;
         }
         if (previewKind === 'markdown' || previewKind === 'csv' || previewKind === 'text' || previewKind === 'code') {
