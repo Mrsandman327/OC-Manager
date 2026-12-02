@@ -73,6 +73,7 @@
     /* 边框 */
     --border: #e0e0e0;
     --border-light: #d1d1d6;
+    --border-pale: #f0f0f0;
 
     /* 阴影 — Apple 只用一种极轻阴影 */
     --shadow: 0 1px 3px rgba(0,0,0,0.06);
@@ -120,6 +121,7 @@
 
     --border: #3a3a3c;
     --border-light: #48484a;
+    --border-pale: #2f2f30;
 
     --shadow: 0 1px 3px rgba(0,0,0,0.2);
     --shadow-md: 0 2px 8px rgba(0,0,0,0.25);
@@ -222,6 +224,9 @@ textarea {
 }
 ::-webkit-scrollbar-thumb:hover {
     background: rgba(128, 128, 128, 0.5);
+}
+[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
+    background: rgba(200, 200, 200, 0.5);
 }
 
 /* ========== 顶部导航栏 ========== */
@@ -1502,7 +1507,7 @@ button.oc-head-icon-btn svg {
     text-transform: uppercase;
     letter-spacing: 0.5px;
     padding: 4px 2px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--border-pale);
     margin-bottom: 6px;
     display: flex;
     align-items: center;
