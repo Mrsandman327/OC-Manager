@@ -2298,9 +2298,14 @@ oc-button.file-browser-git-commit-btn {
 .file-browser-modal {
     background: var(--bg-canvas);
 }
-/* 独立窗口自带系统标题栏，页内顶栏隐藏 */
+/* 独立窗口自带系统标题栏，页内顶栏隐藏；
+   主窗口内的弹窗（body 里有 .main-layout）需要顶栏：标题 + 关闭按钮 */
 .file-browser-modal .modal-header {
     display: none;
+}
+body:has(.main-layout) .file-browser-modal .modal-header {
+    /* 只切换显示；内边距、底色、标题字号沿用 .modal .modal-header 的统一规则 */
+    display: flex;
 }
 
 .modal-body.file-browser-body {
@@ -2392,4 +2397,41 @@ oc-button.file-browser-git-commit-btn {
 }
 .file-browser-body.fb-list-collapsed .file-browser-preview-panel {
     grid-column: 2;
+}
+/* 底部工具条（上传文件等）与顶部标题条同底色，去掉顶边线 */
+.file-browser-files-toolbar {
+    background: rgba(0, 0, 0, 0.025);
+    border-top-color: transparent;
+}
+[data-theme="dark"] .file-browser-files-toolbar {
+    background: rgba(255, 255, 255, 0.04);
+}
+/* ===== 搜索 / Git 面板：内部底色与标题条统一 ===== */
+.file-browser-search-panel,
+.file-browser-git-panel,
+.file-browser-search-results,
+.file-browser-git-body {
+    background: transparent;
+}
+
+/* 搜索的输入与参数区、结果统计、Git 的「当前变更」「提交历史」标题：用标题条配色 */
+.file-browser-search-top,
+.file-browser-search-stats,
+.file-browser-git-header {
+    background: rgba(0, 0, 0, 0.025);
+    border-top-color: transparent;
+    border-bottom-color: transparent;
+}
+[data-theme="dark"] .file-browser-search-top,
+[data-theme="dark"] .file-browser-search-stats,
+[data-theme="dark"] .file-browser-git-header {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* 去掉分段之间和提交栏的残线 */
+.file-browser-git-section {
+    border-bottom-color: transparent;
+}
+.file-browser-git-commit-bar {
+    border-bottom-color: transparent;
 }
