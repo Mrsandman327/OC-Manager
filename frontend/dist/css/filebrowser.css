@@ -2290,3 +2290,106 @@ oc-button.file-browser-git-commit-btn {
 .fb-external-change oc-button {
     flex-shrink: 0;
 }
+
+/* ===== 文件浏览器：按分区重构，与主工作区同一套分层 =====
+   模式栏 --bg-sidebar / 文件列表 --bg-secondary / 预览区 --bg-primary
+   面板之间用显式间隔列，拖拽条本身占 12px 间隔，不再额外加 gap */
+
+.file-browser-modal {
+    background: var(--bg-canvas);
+}
+/* 独立窗口自带系统标题栏，页内顶栏隐藏 */
+.file-browser-modal .modal-header {
+    display: none;
+}
+
+.modal-body.file-browser-body {
+    background: transparent;
+    padding: 12px;
+    gap: 0;
+    grid-template-columns: 52px 12px var(--file-browser-left-width, 320px) 12px minmax(0, 1fr);
+}
+
+.file-browser-mode-bar {
+    grid-column: 1;
+    margin: 0;
+    min-width: 0;
+    background: var(--bg-sidebar);
+    border-right: none;
+    border-radius: var(--radius-lg);
+}
+
+.file-browser-list-panel {
+    grid-column: 3;
+    margin: 0;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+
+.file-browser-resize-handle {
+    grid-column: 4;
+    width: 12px;
+    min-width: 0;
+    margin: 0;
+}
+
+.file-browser-preview-panel {
+    grid-column: 5;
+    margin: 0;
+    background: var(--bg-primary);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+
+/* 分区标题条：整行淡色，去掉底边线 */
+.file-browser-list-header {
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom-color: transparent;
+}
+.fb-terminal-head {
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom-color: transparent;
+}
+[data-theme="dark"] .file-browser-list-header,
+[data-theme="dark"] .fb-terminal-head {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* 树区、编辑器、终端不再自带白底和边框 */
+.file-browser-list {
+    background: transparent;
+    overflow-x: hidden;
+}
+.file-browser-code-editor {
+    background: transparent;
+    border: none;
+}
+.fb-terminal {
+    background: transparent;
+    border-top-color: transparent;
+}
+
+/* 文件名超长省略，不产生横向滚动条 */
+.file-browser-item-row {
+    overflow: hidden;
+    min-width: 0;
+}
+.file-browser-item {
+    min-width: 0;
+    overflow: hidden;
+}
+.file-browser-item-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* 收起文件列表时保持两列：模式栏 + 预览（列表和拖拽条隐藏） */
+.file-browser-modal .file-browser-body.fb-list-collapsed {
+    grid-template-columns: 52px minmax(0, 1fr);
+}
+.file-browser-body.fb-list-collapsed .file-browser-preview-panel {
+    grid-column: 2;
+}
