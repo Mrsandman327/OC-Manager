@@ -2916,3 +2916,95 @@ svg.i.is-spinning {
 .fb-terminal-grip::before {
     height: 3px !important;
 }
+
+/* 会话区搜索栏：单行紧凑布局（图标 + 输入 + 计数 + 上/下 + 关闭）
+   不设 display，交给 JS 通过 inline style 显示/隐藏 */
+.oc-search-bar {
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom: none;
+    padding: 3px 12px;
+    gap: 6px;
+}
+[data-theme="dark"] .oc-search-bar {
+    background: rgba(255, 255, 255, 0.04);
+}
+.oc-search-bar oc-search {
+    flex: 1;
+    min-width: 0;
+    --search-bg: transparent;
+    --search-h: 26px;
+}
+.oc-search-bar .oc-search-count {
+    font-size: 12px;
+    color: var(--text-muted);
+    min-width: auto;
+    text-align: right;
+    white-space: nowrap;
+}
+.oc-search-bar oc-button {
+    --oc-btn-bg: transparent;
+    --oc-btn-bg-hover: var(--bg-card-hover);
+    --oc-btn-border: transparent;
+    --oc-btn-border-hover: transparent;
+    --oc-btn-px: 6px;
+    --oc-btn-py: 3px;
+    --oc-btn-h: 26px;
+    --oc-btn-fs: 12px;
+    --oc-btn-fg: var(--text-secondary);
+}
+/* 会话区搜索栏：整条做成一个圆角框，图标 / 输入 / 计数 / 上一下 / 关闭全在框内 */
+.oc-search-bar {
+    align-items: center;
+    gap: 2px;
+    margin: 6px 12px;
+    padding: 0 4px 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-primary);
+    min-height: 32px;
+}
+[data-theme="dark"] .oc-search-bar {
+    background: var(--bg-card);
+}
+.oc-search-bar oc-search {
+    flex: 1;
+    min-width: 0;
+    --search-bg: transparent;
+    --search-border: transparent;
+    --search-h: 28px;
+}
+/* 组件内部的清空按钮隐藏，只保留右侧统一的关闭按钮 */
+.oc-search-bar oc-search::part(clear) {
+    display: none;
+}
+.oc-search-bar .oc-search-count {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    padding: 0 6px;
+}
+.oc-search-bar oc-button {
+    --oc-btn-bg: transparent;
+    --oc-btn-bg-hover: var(--bg-card-hover);
+    --oc-btn-border: transparent;
+    --oc-btn-border-hover: transparent;
+    --oc-btn-px: 6px;
+    --oc-btn-py: 2px;
+    --oc-btn-h: 26px;
+    --oc-btn-fs: 12px;
+    --oc-btn-fg: var(--text-secondary);
+}
+/* 搜索栏内层输入不再有独立边框（含 focus 态），关闭/上下按钮完全无背景 */
+.oc-search-bar oc-search::part(frame) {
+    border: none;
+    background: transparent;
+    outline: none;
+}
+.oc-search-bar oc-button {
+    --oc-btn-bg: transparent;
+    --oc-btn-bg-hover: transparent;
+    --oc-btn-border: transparent;
+    --oc-btn-border-hover: transparent;
+    --oc-btn-fg: var(--text-muted);
+    --oc-btn-fg-hover: var(--text-primary);
+}
