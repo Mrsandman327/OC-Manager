@@ -737,20 +737,26 @@ textarea {
     flex: 1 1 0;
     min-height: 0;
     display: grid;
-    grid-template-columns: var(--tree-panel-width) minmax(360px, 1fr) var(--sidepanel-width);
-    background: var(--bg-primary);
+    /* 三栏之间用两个 10px 的空列做间隔，不用 gap。
+       隐藏面板时把面板列和对应间隔列一起归零，避免间距累加。 */
+    grid-template-columns: var(--tree-panel-width) 10px minmax(360px, 1fr) 10px var(--sidepanel-width);
+    background: transparent;
     overflow: hidden;
     transition: grid-template-columns 0.2s ease;
     position: relative;
 }
+.oc-sessions { grid-column: 1; }
+.oc-chat { grid-column: 3; }
+.oc-sidepanel { grid-column: 5; }
+
 .oc-client.hide-left {
-    grid-template-columns: 0px minmax(360px, 1fr) var(--sidepanel-width);
+    grid-template-columns: 0px 0px minmax(360px, 1fr) 10px var(--sidepanel-width);
 }
 .oc-client.hide-right {
-    grid-template-columns: var(--tree-panel-width) minmax(360px, 1fr) 0px;
+    grid-template-columns: var(--tree-panel-width) 10px minmax(360px, 1fr) 0px 0px;
 }
 .oc-client.hide-left.hide-right {
-    grid-template-columns: 0px minmax(360px, 1fr) 0px;
+    grid-template-columns: 0px 0px minmax(360px, 1fr) 0px 0px;
 }
 .oc-sessions {
     border-right: 1px solid var(--border);
@@ -1960,9 +1966,15 @@ button.oc-head-icon-btn svg {
 
 .oc-input-bar {
     position: relative;
-    border-top: 1px solid var(--border);
-    padding: 10px 12px;
-    background: var(--bg-secondary);
+    /* 整块输入区做成一张圆角卡片：模型行 / 输入框 / 附件与发送三行都装在里面 */
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    margin: 0 12px 8px;
+    padding: 0;
+    /* 不能裁切：命令面板 / 知识库面板 / 权限弹层都是从卡片顶部
+       向上展开的绝对定位元素，overflow: hidden 会把它们剪掉 */
+    overflow: visible;
     flex-shrink: 0;
 }
 
@@ -1970,10 +1982,10 @@ button.oc-head-icon-btn svg {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 10px 12px 8px;
-    background: var(--bg-input);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    padding: 6px 12px 8px;
+    background: transparent;
+    border: none;
+    border-radius: 0;
 }
 
 /* 聊天输入框已迁移到 <oc-textarea>：外壳（.oc-input-wrap）负责边框与底色，
@@ -1998,6 +2010,7 @@ button.oc-head-icon-btn svg {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
     padding-top: 2px;
 }
 
@@ -2218,10 +2231,12 @@ svg.i.is-spinning {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 6px 10px 0 10px;
-    background: var(--bg-secondary);
-    border-top: 1px solid var(--border);
+    padding: 0;
+    background: transparent;
+    border-top: none;
     flex-shrink: 0;
+    flex: 1;
+    min-width: 0;
 }
 /* 无附件时整块隐藏（避免残留空边带：padding / 边框 / 背景） */
 .oc-attach-list:empty {
@@ -2275,6 +2290,12 @@ svg.i.is-spinning {
     .oc-client.hide-left.hide-right {
         grid-template-columns: 1fr;
         transition: none;
+    }
+    /* 单列布局下取消桌面的 grid-column 定位 */
+    .oc-sessions,
+    .oc-chat,
+    .oc-sidepanel {
+        grid-column: auto;
     }
     .oc-sessions {
         position: fixed;
@@ -2623,11 +2644,6 @@ svg.i.is-spinning {
     background: var(--bg-sidebar);
 }
 
-.oc-client {
-    background: transparent;
-    gap: 0;
-}
-
 .oc-sessions {
     border-right: none;
     border-radius: var(--radius-lg);
@@ -2699,38 +2715,6 @@ svg.i.is-spinning {
 }
 
 /* 输入卡片：整块圆角容器，内部三行（模型行 / 输入区 / 附件与发送） */
-.oc-input-bar {
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    margin: 0 12px 8px;
-    padding: 0;
-    /* 不能裁切：命令面板 / 知识库面板 / 权限弹层都是从卡片顶部
-       向上展开的绝对定位元素，overflow: hidden 会把它们剪掉 */
-    overflow: visible;
-}
-.oc-model-info {
-    padding: 8px 12px 0;
-    border: none;
-    background: transparent;
-}
-.oc-input-wrap {
-    border: none;
-    background: transparent;
-    border-radius: 0;
-    padding: 6px 12px 8px;
-}
-.oc-input-actions {
-    align-items: center;
-    gap: 6px;
-}
-.oc-attach-list {
-    background: transparent;
-    border: none;
-    padding: 0;
-    flex: 1;
-    min-width: 0;
-}
 
 /* 消息区左右留白与滚动条裁切 */
 .oc-messages-wrap {
@@ -2760,14 +2744,6 @@ svg.i.is-spinning {
 }
 
 /* 侧栏 / 右栏拖拽手柄覆盖面板间隙 */
-.oc-tree-resize-handle {
-    right: -10px;
-    width: 10px;
-}
-.oc-sidepanel-resize-handle {
-    left: -10px;
-    width: 10px;
-}
 
 /* 侧栏 / 右栏拖拽手柄：移到面板间隙上触发（面板 overflow hidden 会裁掉内部手柄）
    定位按 grid 列宽 + gap 计算，正好覆盖 10px 的间隙 */
@@ -2817,33 +2793,6 @@ svg.i.is-spinning {
     background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-
-/* 拖拽手柄视觉：热区保持透明，只在中间画一条 2px 竖线，
-   上下各留 20px 不顶到面板边缘；hover / 拖动时线变主色 */
-.oc-tree-resize-handle,
-.oc-sidepanel-resize-handle {
-    opacity: 1;
-    background: transparent;
-}
-.oc-tree-resize-handle::before,
-.oc-sidepanel-resize-handle::before {
-    content: '';
-    position: absolute;
-    top: 20px;
-    bottom: 20px;
-    left: 50%;
-    width: 2px;
-    transform: translateX(-50%);
-    border-radius: 1px;
-    background: transparent;
-    transition: background 0.15s ease;
-}
-.oc-tree-resize-handle:hover::before,
-.oc-tree-resize-handle.dragging::before,
-.oc-sidepanel-resize-handle:hover::before,
-.oc-sidepanel-resize-handle.dragging::before {
-    background: var(--accent);
-}
 /* 清掉旧规则在 hover / 拖动时给整个热区刷的底色，
    只保留 ::before 那条 2px 指示线 */
 .oc-tree-resize-handle:hover,
@@ -2965,38 +2914,4 @@ svg.i.is-spinning {
 .file-browser-git-resize-handle::before,
 .fb-terminal-grip::before {
     height: 3px !important;
-}
-/* ===== 会话区三栏：显式间隔列 =====
-   不用 gap，改用两个 10px 的空列。隐藏面板时把对应列和间隔列一起归零，
-   避免 gap 在 0 宽面板两侧仍然占位、造成间距累加。 */
-.oc-client {
-    grid-template-columns: var(--tree-panel-width) 10px minmax(360px, 1fr) 10px var(--sidepanel-width);
-}
-.oc-sessions { grid-column: 1; }
-.oc-chat { grid-column: 3; }
-.oc-sidepanel { grid-column: 5; }
-
-.oc-client.hide-left {
-    grid-template-columns: 0px 0px minmax(360px, 1fr) 10px var(--sidepanel-width);
-}
-.oc-client.hide-right {
-    grid-template-columns: var(--tree-panel-width) 10px minmax(360px, 1fr) 0px 0px;
-}
-.oc-client.hide-left.hide-right {
-    grid-template-columns: 0px 0px minmax(360px, 1fr) 0px 0px;
-}
-
-/* 移动端保持单列：重置列定义和 grid-column */
-@media (max-width: 800px) {
-    .oc-client,
-    .oc-client.hide-left,
-    .oc-client.hide-right,
-    .oc-client.hide-left.hide-right {
-        grid-template-columns: 1fr;
-    }
-    .oc-sessions,
-    .oc-chat,
-    .oc-sidepanel {
-        grid-column: auto;
-    }
 }
