@@ -2435,3 +2435,18 @@ body:has(.main-layout) .file-browser-modal .modal-header {
 .file-browser-git-commit-bar {
     border-bottom-color: transparent;
 }
+/* 提交历史拖拽条：原来 height:auto 导致实际高度为 0，
+   只有 hover 出现的 2px 线能命中，改成固定高度后整条边界都可拖 */
+.file-browser-git-resize-handle {
+    height: 10px;
+}
+/* 标题区 = 文件标签栏 + 文件信息条（文件名/搜索/保存/下载），整块用标题条配色 */
+.file-browser-preview-tabs,
+.file-browser-preview-header {
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom-color: transparent;
+}
+[data-theme="dark"] .file-browser-preview-tabs,
+[data-theme="dark"] .file-browser-preview-header {
+    background: rgba(255, 255, 255, 0.04);
+}
