@@ -2498,3 +2498,30 @@ body:has(.main-layout) .file-browser-modal .modal-header {
 .file-browser-mode-sep {
     margin: auto auto 0;
 }
+/* Git 差异对比分隔条：保留两侧 1px 细线作为分栏边界（删掉中间会整片空白），
+   hover 时用中间 50px 的 3px 线提示可拖，不再铺一整块蓝色 */
+.file-browser-diff-divider {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    background: transparent;
+}
+.file-browser-diff-divider::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px;
+    height: 50px;
+    border-radius: 1px;
+    background: transparent;
+    transition: background 0.15s ease;
+}
+.file-browser-diff-divider:hover,
+.file-browser-diff-divider:active {
+    background: transparent;
+}
+.file-browser-diff-divider:hover::before,
+.file-browser-diff-divider:active::before {
+    background: var(--accent);
+}

@@ -242,7 +242,8 @@ textarea {
     height: var(--header-height);
     padding: 0 17px;
     background: var(--bg-sidebar);
-    border-bottom: 1px solid var(--border);
+    /* 顶部栏与下方 canvas 已有色差，不再画边线 */
+    border-bottom: none;
     flex-shrink: 0;
     -webkit-app-region: drag;
 }

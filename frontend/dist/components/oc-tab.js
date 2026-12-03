@@ -48,7 +48,7 @@ SHEET.replaceSync(`
     padding: var(--tab-py, 6px) var(--tab-px, 12px);
     /* 宽度由标题内容 + 内边距自然撑开（不再用 JS 量宽锁死） */
     border: 1px solid var(--border);
-    border-radius: var(--tab-radius, 3px);
+    border-radius: var(--tab-radius, 6px);
     background: var(--bg-input);
     color: var(--text-primary);
     font-family: var(--tab-font, inherit);
