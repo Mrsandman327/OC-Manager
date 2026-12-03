@@ -247,7 +247,6 @@
                             </svg>
                             <span><strong id="ocTreeProjectCount">0</strong> 个项目 · <strong id="ocTreeSessionCount">0</strong> 个会话</span>
                         </div>
-                        <div class="oc-tree-resize-handle" id="ocTreeResizeHandle" aria-hidden="true"></div>
                     </aside>
                     <main class="oc-chat">
                         <!-- Tab 标签行常驻：高度与左侧会话列表头、右侧服务状态头一致（44px） -->
@@ -258,14 +257,6 @@
                             <div class="oc-tabs-list" id="ocTabsList"></div>
                             <!-- 刷新当前会话：与左右面板头使用同一套图标按钮 -->
                             <oc-button variant="bare" icon-only class="oc-head-icon-btn" id="btnRefreshCurrentSession" title="刷新当前会话" aria-label="刷新当前会话"><svg slot="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg></oc-button>
-                        </div>
-                        <div class="oc-search-bar" id="ocSearchBar" style="display:none">
-                            <oc-search id="ocSearchInput" placeholder="搜索当前会话消息...">
-                            </oc-search>
-                            <span class="oc-search-count" id="ocSearchCount"></span>
-                            <oc-button variant="secondary" size="sm" id="ocSearchPrev" disabled>▲</oc-button>
-                            <oc-button variant="secondary" size="sm" id="ocSearchNext" disabled>▼</oc-button>
-                            <oc-button variant="secondary" size="sm" id="ocSearchClose">×</oc-button>
                         </div>
                         <div class="oc-messages-wrap">
                             <div class="oc-messages-pool" id="ocMessagesPool">
@@ -278,29 +269,36 @@
                                 <oc-icon-button size="xs" class="oc-user-nav-btn" id="btnUserNavNext" title="下一条用户消息" aria-label="下一条用户消息"><span slot="icon">▼</span></oc-icon-button>
                             </div>
                         </div>
-                        <div class="oc-model-info">
-                            <span class="oc-select-icon oc-select-icon-agent"></span>
-                            <oc-select id="ocAgentSelect">
-                                <option value="">默认</option>
-                            </oc-select>
-                            <span class="oc-select-icon oc-select-icon-model"></span>
-                            <oc-select id="ocModelSelect">
-                                <option value="">默认</option>
-                            </oc-select>
-                            <span class="oc-select-icon oc-select-icon-variant"></span>
-                            <oc-select id="ocVariantSelect">
-                                <option value="">默认</option>
-                                <option value="minimal">Minimal</option>
-                                <option value="low">Low</option>
-                                <option value="medium">Medium</option>
-                                <option value="high">High</option>
-                                <option value="xhigh">xHigh</option>
-                                <option value="max">Max</option>
-                            </oc-select>
+                        <div class="oc-search-bar" id="ocSearchBar" style="display:none">
+                            <oc-search id="ocSearchInput" placeholder="搜索当前会话消息...">
+                            </oc-search>
+                            <span class="oc-search-count" id="ocSearchCount"></span>
+                            <oc-button variant="secondary" size="sm" id="ocSearchPrev" disabled>▲</oc-button>
+                            <oc-button variant="secondary" size="sm" id="ocSearchNext" disabled>▼</oc-button>
+                            <oc-button variant="secondary" size="sm" id="ocSearchClose">×</oc-button>
                         </div>
                         <div class="oc-input-resize-handle" id="ocInputResizeHandle" title="拖动调整输入框高度（双击恢复默认）"></div>
-                        <div class="oc-attach-list" id="ocAttachList"></div>
                         <div class="oc-input-bar">
+                            <div class="oc-model-info">
+                                <span class="oc-select-icon oc-select-icon-agent"></span>
+                                <oc-select id="ocAgentSelect">
+                                    <option value="">默认</option>
+                                </oc-select>
+                                <span class="oc-select-icon oc-select-icon-model"></span>
+                                <oc-select id="ocModelSelect">
+                                    <option value="">默认</option>
+                                </oc-select>
+                                <span class="oc-select-icon oc-select-icon-variant"></span>
+                                <oc-select id="ocVariantSelect">
+                                    <option value="">默认</option>
+                                    <option value="minimal">Minimal</option>
+                                    <option value="low">Low</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="high">High</option>
+                                    <option value="xhigh">xHigh</option>
+                                    <option value="max">Max</option>
+                                </oc-select>
+                            </div>
                             <div class="oc-cmd-palette" id="ocCmdPalette" style="display:none">
                                 <div class="oc-cmd-palette-scroll"></div>
                             </div>
@@ -329,6 +327,7 @@
                                 <oc-textarea id="ocPrompt" disabled></oc-textarea>
                                 <div class="oc-input-actions">
                                     <oc-icon-button icon="i-paperclip" size="md" class="oc-attach-btn" id="btnAttachFile" title="附件" disabled></oc-icon-button>
+                                    <div class="oc-attach-list" id="ocAttachList"></div>
                                     <oc-button variant="primary" id="btnSendPrompt">发送</oc-button>
                                 </div>
                             </div>
@@ -337,7 +336,6 @@
                     <div class="oc-mobile-tree-mask" id="ocMobileTreeMask"></div>
                     <button type="button" class="oc-toggle-btn oc-toggle-right" id="btnToggleSidepanel" title="隐藏信息栏">▶</button>
                     <aside class="oc-sidepanel">
-                        <div class="oc-sidepanel-resize-handle" id="ocSidepanelResizeHandle" aria-hidden="true"></div>
                         <div class="oc-sidepanel-content">
                         <div class="oc-panel-section" id="servicePanelSection">
                             <div class="oc-panel-head" role="button" tabindex="0">
@@ -390,6 +388,8 @@
                             <span class="oc-dir-open" aria-hidden="true">↗</span>
                         </div>
                     </aside>
+                    <div class="oc-tree-resize-handle" id="ocTreeResizeHandle" aria-hidden="true"></div>
+                    <div class="oc-sidepanel-resize-handle" id="ocSidepanelResizeHandle" aria-hidden="true"></div>
                 </div>
             </div>
 

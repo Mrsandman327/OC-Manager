@@ -16,15 +16,15 @@
    两栏底部固定栏高度因此完全对齐 */
 .oc-dir-bar,
 .oc-tree-summary {
-    height: 29px;
+    height: 36px;
     box-sizing: border-box;
 }
 .oc-tree-summary {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 10px;
-    border-top: 1px solid var(--border);
+    padding: 0 12px;
+    border-top: none;
     font-size: 11px;
     color: var(--text-muted);
     flex-shrink: 0;
@@ -1198,8 +1198,8 @@ oc-context-menu::part(icon-import) {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 10px;
-    border-top: 1px solid var(--border);
+    padding: 0 12px;
+    border-top: none;
     font-size: 11px;
     color: var(--text-muted);
     flex-shrink: 0;

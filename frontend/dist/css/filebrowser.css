@@ -624,7 +624,7 @@ button.file-browser-upload-plus:hover:not(:disabled) {
     --oc-btn-fg-hover: var(--accent);
 }
 .file-browser-resize-handle {
-    cursor: col-resize;
+    cursor: ew-resize;
     position: relative;
     background: transparent;
 }
@@ -653,7 +653,7 @@ button.file-browser-upload-plus:hover:not(:disabled) {
 }
 /* Git 区域拖动条 */
 .file-browser-git-resize-handle {
-    cursor: row-resize;
+    cursor: ns-resize;
     position: relative;
     background: transparent;
     flex-shrink: 0;
@@ -1578,7 +1578,7 @@ body.fb-term-resizing .fb-term-host { pointer-events: none; }
 .file-browser-diff-divider {
     flex: 0 0 10px;                 /* 加宽命中区，方便拖拽 */
     margin: 0 2px;
-    cursor: col-resize;
+    cursor: ew-resize;
     border-left: 1px solid var(--border);
     border-right: 1px solid var(--border);
     background: transparent;
@@ -1590,7 +1590,7 @@ body.fb-term-resizing .fb-term-host { pointer-events: none; }
     background: rgba(96, 165, 250, 0.18);
 }
 body.file-browser-diff-dragging {
-    cursor: col-resize;
+    cursor: ew-resize;
     user-select: none;
     -webkit-user-select: none;
 }

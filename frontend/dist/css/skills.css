@@ -17,9 +17,12 @@
     align-items: center;
     gap: 12px;
     padding: 8px 24px;
-    background: var(--bg-secondary);
-    border-bottom: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom: none;
     flex-shrink: 0;
+}
+[data-theme="dark"] #view-skills .skill-config-bar {
+    background: rgba(255, 255, 255, 0.04);
 }
 
 #view-skills .skill-config-status {

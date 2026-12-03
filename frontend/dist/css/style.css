@@ -14,15 +14,17 @@
     --running: #0066cc;
     --running-ghost: rgba(0, 102, 204, 0.08);
 
-    /* 表面 */
+    /* 表面：三级层级（导航最深 → 列表/属性居中 → 会话区最浅）
+       --bg-canvas 是面板之间透出的窗口底，必须比所有面板更深，面板才有浮起感 */
+    --bg-canvas: #e9e9eb;
     --bg-primary: #ffffff;
-    --bg-secondary: #fafafa;
+    --bg-secondary: #f7f7f8;
     --bg-card: #ffffff;
-    --bg-card-hover: #f5f5f7;
-    --bg-input: #fff;
-    --bg-sidebar: #F0F0F3;
-    --bg-sidebar-hover: #ebebed;
-    --bg-sidebar-active: #e8e8ed;
+    --bg-card-hover: #f2f2f4;
+    --bg-input: #ffffff;
+    --bg-sidebar: #eeeef0;
+    --bg-sidebar-hover: #e4e4e7;
+    --bg-sidebar-active: #dcdcdf;
 
     /* 文字 */
     --text-primary: #1d1d1f;
@@ -71,8 +73,9 @@
         0 30px 60px -16px rgba(0, 0, 0, 0.16);
 
     /* 边框 */
-    --border: #e0e0e0;
-    --border-light: #d1d1d6;
+    /* 边框统一降为 8% 的极淡线：面板与卡片的分层交给背景差，边线只做兜底 */
+    --border: rgba(23, 23, 23, 0.08);
+    --border-light: rgba(23, 23, 23, 0.12);
     --border-pale: #f0f0f0;
 
     /* 阴影 — Apple 只用一种极轻阴影 */
@@ -81,10 +84,10 @@
     --shadow-lg: 0 4px 16px rgba(0,0,0,0.12);
 
     /* 圆角 (Apple 风格) */
-    --radius-xs: 5px;
-    --radius-sm: 8px;
-    --radius-md: 11px;
-    --radius-lg: 18px;
+    --radius-xs: 6px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
     --radius-pill: 9999px;
 
     /* 过渡 */
@@ -104,14 +107,16 @@
 
 /* ========== CSS 变量 — 深色主题 (Apple 暗色覆盖) ========== */
 [data-theme="dark"] {
-    --bg-primary: #1a1a1c;
-    --bg-secondary: #242426;
-    --bg-card: #2a2a2c;
-    --bg-card-hover: #303032;
-    --bg-input: #2a2a2c;
-    --bg-sidebar: #2a2a2c;
-    --bg-sidebar-hover: #2a2a2c;
-    --bg-sidebar-active: #303032;
+    /* 深色下层级反过来：导航最亮 → 列表/属性居中 → 会话区最暗，视觉重心仍在内容 */
+    --bg-canvas: #0f0f10;
+    --bg-primary: #161618;
+    --bg-secondary: #1d1d1f;
+    --bg-card: #232325;
+    --bg-card-hover: #2a2a2c;
+    --bg-input: #232325;
+    --bg-sidebar: #262628;
+    --bg-sidebar-hover: #2f2f31;
+    --bg-sidebar-active: #38383b;
 
     --text-primary: #f5f5f7;
     --text-secondary: #a1a1a6;
@@ -119,9 +124,9 @@
     /* 三级文字（深色下重新调亮，保证在深色卡片上的对比度） */
     --text-tertiary: #9a9aa0;
 
-    --border: #3a3a3c;
-    --border-light: #48484a;
-    --border-pale: #2f2f30;
+    --border: rgba(237, 237, 237, 0.08);
+    --border-light: rgba(237, 237, 237, 0.14);
+    --border-pale: rgba(237, 237, 237, 0.05);
 
     --shadow: 0 1px 3px rgba(0,0,0,0.2);
     --shadow-md: 0 2px 8px rgba(0,0,0,0.25);
@@ -868,7 +873,7 @@ button.oc-head-icon-btn svg {
     bottom: 0;
     right: -4px;
     width: 4px;
-    cursor: col-resize;
+    cursor: ew-resize;
     opacity: 0;
     transition: opacity 0.15s ease, background 0.15s ease;
     z-index: 8;
@@ -920,7 +925,7 @@ button.oc-head-icon-btn svg {
     bottom: 0;
     left: -4px;
     width: 8px;
-    cursor: col-resize;
+    cursor: ew-resize;
     opacity: 0;
     transition: opacity 0.15s ease, background 0.15s ease;
     z-index: 8;
@@ -1433,7 +1438,7 @@ button.oc-head-icon-btn svg {
     margin-top: -6px;
     flex-shrink: 0;
     align-self: stretch;
-    cursor: row-resize;
+    cursor: ns-resize;
     position: relative;
     background: transparent;
     transition: background 0.15s ease;
@@ -2016,7 +2021,7 @@ button.oc-head-icon-btn svg {
     height: 6px;
     flex-shrink: 0;
     /* 鼠标样式与面板分区拖动条（.oc-panel-resize-handle）统一为 row-resize */
-    cursor: row-resize;
+    cursor: ns-resize;
     position: relative;
     background: var(--bg-secondary);
     transition: background 0.15s ease;
@@ -2600,3 +2605,398 @@ svg.i.is-spinning {
     white-space: pre-wrap;
 }
 
+/* ========== 面板分层与标题条（unslop 重构） ==========
+   原则：分层靠背景差，边线只做兜底（8% 极淡）。
+   标题条横贯面板宽度，作为分区标识，不缩进、不切圆角。 */
+
+.main-layout {
+    background: var(--bg-canvas);
+    padding: 10px;
+    gap: 10px;
+    height: calc(100vh - var(--header-height));
+    box-sizing: border-box;
+}
+
+.sidebar {
+    border-right: none;
+    border-radius: var(--radius-lg);
+    background: var(--bg-sidebar);
+}
+
+.oc-client {
+    background: transparent;
+    gap: 0;
+}
+
+.oc-sessions {
+    border-right: none;
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+    overflow: hidden;
+}
+
+.oc-chat {
+    border-radius: var(--radius-lg);
+    background: var(--bg-primary);
+    overflow: hidden;
+}
+
+.oc-sidepanel {
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+    overflow: hidden;
+}
+
+/* 标题条：整行淡底，横贯面板宽度 */
+.oc-sessions-head,
+.oc-sidepanel .oc-panel-head,
+.oc-tree-summary,
+.oc-dir-bar,
+.oc-tabs-bar {
+    background: rgba(0, 0, 0, 0.025);
+    border-radius: 0;
+    border-top-color: transparent;
+    border-bottom-color: transparent;
+}
+
+.oc-sessions-head,
+.oc-sidepanel .oc-panel-head,
+.oc-tabs-bar {
+    height: 36px;
+    min-height: 36px;
+}
+
+[data-theme="dark"] .oc-sessions-head,
+[data-theme="dark"] .oc-sidepanel .oc-panel-head,
+[data-theme="dark"] .oc-tree-summary,
+[data-theme="dark"] .oc-dir-bar,
+[data-theme="dark"] .oc-tabs-bar {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* 会话条目：常态有底，与列表面板区分 */
+.oc-tree-session {
+    background: var(--bg-card);
+    border-color: transparent;
+}
+.oc-tree-session:hover {
+    background: var(--bg-card-hover);
+}
+.oc-tree-session.active {
+    background: var(--accent-ghost);
+}
+
+/* 子任务卡与定时任务卡：轻薄化，只留 8% 边线 */
+.oc-subtask-card {
+    background: var(--bg-card);
+    border-color: var(--border);
+}
+
+/* 搜索栏融入面板 */
+.oc-search-bar {
+    background: transparent;
+    border-bottom-color: transparent;
+}
+
+/* 输入卡片：整块圆角容器，内部三行（模型行 / 输入区 / 附件与发送） */
+.oc-input-bar {
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    margin: 0 12px 8px;
+    padding: 0;
+    /* 不能裁切：命令面板 / 知识库面板 / 权限弹层都是从卡片顶部
+       向上展开的绝对定位元素，overflow: hidden 会把它们剪掉 */
+    overflow: visible;
+}
+.oc-model-info {
+    padding: 8px 12px 0;
+    border: none;
+    background: transparent;
+}
+.oc-input-wrap {
+    border: none;
+    background: transparent;
+    border-radius: 0;
+    padding: 6px 12px 8px;
+}
+.oc-input-actions {
+    align-items: center;
+    gap: 6px;
+}
+.oc-attach-list {
+    background: transparent;
+    border: none;
+    padding: 0;
+    flex: 1;
+    min-width: 0;
+}
+
+/* 消息区左右留白与滚动条裁切 */
+.oc-messages-wrap {
+    padding: 0 12px;
+    overflow: hidden;
+}
+.oc-messages-tab {
+    scrollbar-gutter: stable;
+}
+
+/* 输入区拖拽手柄：默认一条淡线，hover 变主色 */
+.oc-input-resize-handle {
+    background: transparent;
+    height: 8px;
+}
+.oc-input-resize-handle::before {
+    opacity: 0.55;
+    background: var(--border);
+    width: 40px;
+    height: 3px;
+    border-radius: 2px;
+}
+.oc-input-resize-handle:hover::before,
+.oc-input-resize-handle.dragging::before {
+    opacity: 1;
+    background: var(--accent);
+}
+
+/* 侧栏 / 右栏拖拽手柄覆盖面板间隙 */
+.oc-tree-resize-handle {
+    right: -10px;
+    width: 10px;
+}
+.oc-sidepanel-resize-handle {
+    left: -10px;
+    width: 10px;
+}
+
+/* 侧栏 / 右栏拖拽手柄：移到面板间隙上触发（面板 overflow hidden 会裁掉内部手柄）
+   定位按 grid 列宽 + gap 计算，正好覆盖 10px 的间隙 */
+.oc-client {
+    position: relative;
+}
+.oc-tree-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--tree-panel-width);
+    right: auto;
+    width: 10px;
+    z-index: 10;
+    cursor: ew-resize;
+    opacity: 0;
+    background: transparent;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+.oc-tree-resize-handle:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.oc-tree-resize-handle.dragging {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.oc-sidepanel-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: auto;
+    right: var(--sidepanel-width);
+    width: 10px;
+    z-index: 10;
+    cursor: ew-resize;
+    opacity: 0;
+    background: transparent;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+.oc-sidepanel-resize-handle:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.oc-sidepanel-resize-handle.dragging {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+
+/* 拖拽手柄视觉：热区保持透明，只在中间画一条 2px 竖线，
+   上下各留 20px 不顶到面板边缘；hover / 拖动时线变主色 */
+.oc-tree-resize-handle,
+.oc-sidepanel-resize-handle {
+    opacity: 1;
+    background: transparent;
+}
+.oc-tree-resize-handle::before,
+.oc-sidepanel-resize-handle::before {
+    content: '';
+    position: absolute;
+    top: 20px;
+    bottom: 20px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    border-radius: 1px;
+    background: transparent;
+    transition: background 0.15s ease;
+}
+.oc-tree-resize-handle:hover::before,
+.oc-tree-resize-handle.dragging::before,
+.oc-sidepanel-resize-handle:hover::before,
+.oc-sidepanel-resize-handle.dragging::before {
+    background: var(--accent);
+}
+/* 清掉旧规则在 hover / 拖动时给整个热区刷的底色，
+   只保留 ::before 那条 2px 指示线 */
+.oc-tree-resize-handle:hover,
+.oc-tree-resize-handle.dragging,
+.oc-sidepanel-resize-handle:hover,
+.oc-sidepanel-resize-handle.dragging {
+    background: transparent;
+}
+/* ========== 管理视图：统一面板与工具条 ==========
+   知识库 / OMO / 技能 / 供应商等视图与主会话区保持同一套分层：
+   视图本身是一块白色圆角面板，顶部工具条用淡色条，不再画底边线 */
+/* 只给管理视图加白底圆角面板；会话视图（view-opencode）内部已有
+   canvas + 三块面板的分层，再加白底会把面板之间的灰缝盖掉 */
+.view-panel.active:not(#view-opencode) {
+    background: var(--bg-primary);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+/* 用 .view-panel 前缀提高优先级，覆盖 knowledge.css / omo.css 里后加载的同名规则 */
+.view-panel .kb-toolbar,
+.view-panel .omo-toolbar,
+.view-panel .pv-toolbar,
+.view-panel .stats-bar {
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom-color: transparent;
+}
+[data-theme="dark"] .view-panel .kb-toolbar,
+[data-theme="dark"] .view-panel .omo-toolbar,
+[data-theme="dark"] .view-panel .pv-toolbar,
+[data-theme="dark"] .view-panel .stats-bar {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* ===== 拖拽手柄统一：hover / 拖动时只显示中间 50px 的线，任何背景色都去掉 =====
+   竖直手柄（左右拖）用 2x50 竖线，水平手柄（上下拖）用 50x2 横线 */
+.oc-tree-resize-handle,
+.oc-sidepanel-resize-handle,
+.oc-input-resize-handle,
+.oc-panel-resize-handle,
+.file-browser-resize-handle,
+.file-browser-git-resize-handle,
+.fb-terminal-grip {
+    background: transparent !important;
+}
+
+/* 竖线：左右拖 */
+.oc-tree-resize-handle::before,
+.oc-sidepanel-resize-handle::before,
+.file-browser-resize-handle::before {
+    content: '' !important;
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
+    width: 2px !important;
+    height: 50px !important;
+    border-radius: 1px !important;
+    border: none !important;
+    background: transparent;
+    transition: background 0.15s ease !important;
+}
+
+/* 横线：上下拖 */
+.oc-input-resize-handle::before,
+.oc-panel-resize-handle::before,
+.file-browser-git-resize-handle::before,
+.fb-terminal-grip::before {
+    content: '' !important;
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
+    width: 50px !important;
+    height: 2px !important;
+    border-radius: 1px !important;
+    border: none !important;
+    background: transparent;
+    transition: background 0.15s ease !important;
+}
+
+/* hover / 拖动时变主色 */
+.oc-tree-resize-handle:hover::before,
+.oc-tree-resize-handle.dragging::before,
+.oc-sidepanel-resize-handle:hover::before,
+.oc-sidepanel-resize-handle.dragging::before,
+.oc-input-resize-handle:hover::before,
+.oc-input-resize-handle.dragging::before,
+.oc-panel-resize-handle:hover::before,
+.oc-panel-resize-handle.dragging::before,
+.file-browser-resize-handle:hover::before,
+.file-browser-resize-handle.dragging::before,
+.file-browser-git-resize-handle:hover::before,
+.file-browser-git-resize-handle.dragging::before,
+.fb-terminal-grip:hover::before,
+.fb-terminal-grip.dragging::before {
+    background: var(--accent) !important;
+}
+/* 输入区与消息区之间的拖拽提示：默认就可见（淡色），hover / 拖动变主色
+   其余手柄仍然默认透明 */
+.oc-input-resize-handle::before {
+    background: var(--border) !important;
+}
+.oc-input-resize-handle:hover::before,
+.oc-input-resize-handle.dragging::before {
+    background: var(--accent) !important;
+}
+/* 拖拽指示线加粗：竖线 3px 宽，横线 3px 高 */
+.oc-tree-resize-handle::before,
+.oc-sidepanel-resize-handle::before,
+.file-browser-resize-handle::before {
+    width: 3px !important;
+}
+.oc-input-resize-handle::before,
+.oc-panel-resize-handle::before,
+.file-browser-git-resize-handle::before,
+.fb-terminal-grip::before {
+    height: 3px !important;
+}
+/* ===== 会话区三栏：显式间隔列 =====
+   不用 gap，改用两个 10px 的空列。隐藏面板时把对应列和间隔列一起归零，
+   避免 gap 在 0 宽面板两侧仍然占位、造成间距累加。 */
+.oc-client {
+    grid-template-columns: var(--tree-panel-width) 10px minmax(360px, 1fr) 10px var(--sidepanel-width);
+}
+.oc-sessions { grid-column: 1; }
+.oc-chat { grid-column: 3; }
+.oc-sidepanel { grid-column: 5; }
+
+.oc-client.hide-left {
+    grid-template-columns: 0px 0px minmax(360px, 1fr) 10px var(--sidepanel-width);
+}
+.oc-client.hide-right {
+    grid-template-columns: var(--tree-panel-width) 10px minmax(360px, 1fr) 0px 0px;
+}
+.oc-client.hide-left.hide-right {
+    grid-template-columns: 0px 0px minmax(360px, 1fr) 0px 0px;
+}
+
+/* 移动端保持单列：重置列定义和 grid-column */
+@media (max-width: 800px) {
+    .oc-client,
+    .oc-client.hide-left,
+    .oc-client.hide-right,
+    .oc-client.hide-left.hide-right {
+        grid-template-columns: 1fr;
+    }
+    .oc-sessions,
+    .oc-chat,
+    .oc-sidepanel {
+        grid-column: auto;
+    }
+}

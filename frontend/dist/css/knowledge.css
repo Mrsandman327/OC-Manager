@@ -166,9 +166,9 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 12px 1px 12px;
-    border-top: 1px solid var(--border);
-    background: var(--bg-secondary);
+    padding: 8px 12px 0;
+    border-top: none;
+    background: transparent;
     flex-shrink: 0;
 }
 /* 输入栏选择器图标（agent / 模型 / 思考强度）：assets 下 SVG 作遮罩（mask 机制），颜色随文字 */
@@ -339,7 +339,7 @@
 .kb-cat-pane {
     width: 210px;
     flex-shrink: 0;
-    border-right: 1px solid var(--border);
+    border-right: none;
     background: var(--bg-secondary);
     display: flex;
     flex-direction: column;
