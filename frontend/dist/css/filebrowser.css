@@ -2310,9 +2310,9 @@ body:has(.main-layout) .file-browser-modal .modal-header {
 
 .modal-body.file-browser-body {
     background: transparent;
-    padding: 8px;
+    padding: 6px;
     gap: 0;
-    grid-template-columns: 52px 8px var(--file-browser-left-width, 320px) 8px minmax(0, 1fr);
+    grid-template-columns: 52px 6px var(--file-browser-left-width, 320px) 6px minmax(0, 1fr);
 }
 
 .file-browser-mode-bar {
@@ -2334,7 +2334,7 @@ body:has(.main-layout) .file-browser-modal .modal-header {
 
 .file-browser-resize-handle {
     grid-column: 4;
-    width: 8px;
+    width: 6px;
     min-width: 0;
     margin: 0;
 }
@@ -2393,7 +2393,7 @@ body:has(.main-layout) .file-browser-modal .modal-header {
 }
 /* 收起文件列表时：模式栏 + 间隔列 + 预览，保持和展开时一致的 12px 间隔 */
 .file-browser-modal .file-browser-body.fb-list-collapsed {
-    grid-template-columns: 60px 8px minmax(0, 1fr);
+    grid-template-columns: 60px 6px minmax(0, 1fr);
 }
 .file-browser-body.fb-list-collapsed .file-browser-preview-panel {
     grid-column: 3;
@@ -2454,7 +2454,7 @@ body:has(.main-layout) .file-browser-modal .modal-header {
    栏宽 60、内边距 8/6、按钮 48x35、圆角 10、
    hover/active 用 sidebar 的 hover/active 色，图标 17px 跟随状态变色 */
 .modal-body.file-browser-body {
-    grid-template-columns: 60px 8px var(--file-browser-left-width, 320px) 8px minmax(0, 1fr);
+    grid-template-columns: 60px 6px var(--file-browser-left-width, 320px) 6px minmax(0, 1fr);
 }
 .file-browser-mode-bar {
     width: 60px;
