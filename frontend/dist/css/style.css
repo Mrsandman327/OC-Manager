@@ -108,7 +108,7 @@
 /* ========== CSS 变量 — 深色主题 (Apple 暗色覆盖) ========== */
 [data-theme="dark"] {
     /* 深色下层级反过来：导航最亮 → 列表/属性居中 → 会话区最暗，视觉重心仍在内容 */
-    --bg-canvas: #0f0f10;
+    --bg-canvas: #323233;
     --bg-primary: #161618;
     --bg-secondary: #1d1d1f;
     --bg-card: #232325;
@@ -118,7 +118,8 @@
     --bg-sidebar-hover: #2f2f31;
     --bg-sidebar-active: #38383b;
 
-    --text-primary: #f5f5f7;
+    /* 深色模式主文字收暗到 #ccc，纯白长时间阅读偏刺眼 */
+    --text-primary: #cccccc;
     --text-secondary: #a1a1a6;
     --text-muted: #6e6e73;
     /* 三级文字（深色下重新调亮，保证在深色卡片上的对比度） */
