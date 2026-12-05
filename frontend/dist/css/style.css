@@ -216,6 +216,18 @@ textarea {
     font-family: inherit;
 }
 
+/* ========== 输入组件：放行 WebView2 原生右键菜单 ==========
+   Wails v3 运行时会接管 window 上的 contextmenu，判断依据是 event.target；
+   而事件从 Shadow DOM 冒泡出来时 target 已被重定向为宿主元素
+   （oc-input / oc-textarea），既不是 input/textarea，也不是可编辑区域，
+   于是统一 preventDefault，右键没有任何菜单。
+   --default-contextmenu 是 Wails 预留的 CSS 变量（见其 contextmenu.ts），
+   设为 show 即直接放行，由 WebView2 弹出系统原生菜单。 */
+oc-input,
+oc-textarea {
+    --default-contextmenu: show;
+}
+
 /* ========== 滚动条 (Apple 风格) ========== */
 ::-webkit-scrollbar {
     width: 6px;
