@@ -11,6 +11,8 @@ import { showConfirm, showPrompt } from '../core/dialog.js';
 import { switchHtml } from '../components/oc-switch.js';
 import { emptyHtml } from '../components/empty.js';
 export let skills = [];
+// 当前状态筛选：all / enabled / disabled / conflict。与搜索关键词组合生效。
+var skillFilter = 'all';
 
 // ========== 技能页顶部配置区的 UI 状态 ==========
 // 来源目录：并列的多个目录，没有「当前 / 选中」概念（点击 chip 主体只执行打开）
@@ -50,6 +52,7 @@ export async function loadSkillsData() {
         renderStats(result.stats);
         renderSourceDirs(result.sourceDirs || []);
         renderSkillList();
+        renderSkillFilterCounts();
         await loadSkillSchemes();
     } catch (err) {
         store.skillsLoaded = false;
@@ -61,6 +64,22 @@ export function renderStats(stats) {
     document.getElementById('statGlobal').textContent = stats ? (stats.globalSkills || 0) : 0;
 }
 
+/** 更新筛选条上的数量：全部 / 已启用 / 未启用 / 冲突。 */
+function renderSkillFilterCounts() {
+    var bar = document.getElementById('skillFilterBar');
+    if (!bar) return;
+    var counts = {
+        all: skills.length,
+        enabled: skills.filter(function(s) { return !!s.linked; }).length,
+        disabled: skills.filter(function(s) { return !s.linked && !s.conflict; }).length,
+        conflict: skills.filter(function(s) { return !!s.conflict; }).length
+    };
+    bar.querySelectorAll('[data-skill-filter]').forEach(function(chip) {
+        var n = chip.querySelector('.skill-filter-n');
+        if (n) n.textContent = counts[chip.dataset.skillFilter] || 0;
+    });
+}
+
 export function renderSkillList(filter) {
     filter = filter || '';
     var list = document.getElementById('skillList');
@@ -70,7 +89,15 @@ export function renderSkillList(filter) {
     }
     var noSourcesMode = skills.length > 0 && skills.every(function(s) { return s.noSources; });
 
-    var filtered = filter ? skills.filter(function(s) { return s.name.toLowerCase().indexOf(filter.toLowerCase()) >= 0; }) : skills;
+    // 搜索关键词与状态筛选同时生效：先按名称匹配，再按启用/冲突状态过滤。
+    var keyword = filter ? filter.toLowerCase() : '';
+    var filtered = skills.filter(function(s) {
+        if (keyword && s.name.toLowerCase().indexOf(keyword) < 0) return false;
+        if (skillFilter === 'enabled') return !!s.linked;
+        if (skillFilter === 'disabled') return !s.linked && !s.conflict;
+        if (skillFilter === 'conflict') return !!s.conflict;
+        return true;
+    });
     list.innerHTML = filtered.map(function(s) {
         var safeName = escapeHtml(s.name);
         var safePath = escapeHtml(s.path);
@@ -135,6 +162,25 @@ export function renderSkillList(filter) {
 // 技能 Modal 事件在 DOMContentLoaded 中绑定（main.js）
 
 export function bindSkillManagerEvents() {
+    // 筛选条：切换选中态后按新状态重渲染列表。
+    var filterBar = document.getElementById('skillFilterBar');
+    if (filterBar && !filterBar.dataset.bound) {
+        filterBar.dataset.bound = 'true';
+        filterBar.addEventListener('click', function(e) {
+            var chip = e.target.closest('[data-skill-filter]');
+            if (!chip) return;
+            filterBar.querySelectorAll('[data-skill-filter]').forEach(function(c) {
+                var on = c === chip;
+                c.classList.toggle('active', on);
+                c.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            // 切换筛选后按当前状态重新渲染，搜索框里的关键字继续生效
+            skillFilter = chip.dataset.skillFilter || 'all';
+            var search = document.getElementById('skillSearch');
+            renderSkillList(search ? search.value : '');
+        });
+    }
+
     var skillList = document.getElementById('skillList');
     if (skillList && !skillList.dataset.bound) {
         skillList.dataset.bound = 'true';

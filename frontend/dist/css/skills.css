@@ -562,6 +562,56 @@ input.toolbar-input {
     overflow-y: auto;
 }
 
+/* ========== 技能状态筛选条 ==========
+   全部 / 已启用 / 未启用 / 冲突，放在统计/搜索行内，不额外占一行。
+   分段控件：外层一个浅灰容器，选中项白底凸起。 */
+.skill-filter-bar {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+}
+.skill-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: calc(var(--radius-sm) - 2px);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+}
+.skill-filter-chip:hover {
+    color: var(--text-primary);
+}
+.skill-filter-chip.active {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.skill-filter-n {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+/* 深色主题：容器比页面略亮，选中块再提一档，避免和容器糊在一起 */
+[data-theme="dark"] .skill-filter-bar {
+    background: rgba(255, 255, 255, 0.04);
+}
+[data-theme="dark"] .skill-filter-chip.active {
+    background: rgba(255, 255, 255, 0.10);
+    box-shadow: none;
+}
+
 /* 窄屏 */
 @media (max-width: 800px) {
         .skill-list {

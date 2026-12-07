@@ -463,6 +463,13 @@
                     <!-- 技能过滤：紧跟在统计项后，与其他视图的搜索框同一套组件 -->
                     <oc-search class="skill-search" id="skillSearch" placeholder="输入技能名称过滤...">
                     </oc-search>
+                    <!-- 状态筛选：放在搜索行内，不额外占一行 -->
+                    <section class="skill-filter-bar" id="skillFilterBar" role="tablist" aria-label="技能筛选">
+                        <button type="button" class="skill-filter-chip active" data-skill-filter="all" role="tab" aria-selected="true">全部<span class="skill-filter-n">0</span></button>
+                        <button type="button" class="skill-filter-chip" data-skill-filter="enabled" role="tab" aria-selected="false">已启用<span class="skill-filter-n">0</span></button>
+                        <button type="button" class="skill-filter-chip" data-skill-filter="disabled" role="tab" aria-selected="false">未启用<span class="skill-filter-n">0</span></button>
+                        <button type="button" class="skill-filter-chip" data-skill-filter="conflict" role="tab" aria-selected="false">冲突<span class="skill-filter-n">0</span></button>
+                    </section>
                     <div class="stats-spacer"></div>
                     <oc-button variant="refresh" size="sm" id="btnRefresh" title="刷新技能列表"><span class="oc-fb-icon oc-fb-icon-refresh"></span>刷新</oc-button>
                 </section>
