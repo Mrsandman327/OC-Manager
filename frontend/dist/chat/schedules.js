@@ -27,6 +27,11 @@ const scheduleState = {
 
 const PAUSE_SVG = '<svg slot="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const PLAY_SVG = '<svg slot="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>';
+// 立即运行图标：闪电，与「恢复」用的播放三角区分，避免两个按钮视觉混淆
+const RUN_SVG = '<svg slot="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/></svg>';
+/** 正在「立即运行」的任务 id：点击后禁用 2.5 秒，避免连点；官方说明手动运行与调度器
+ *  没有协调，若撞上计划触发会共用同一个 run number，所以这里做一层短防抖。 */
+const runningNow = new Set();
 // 垃圾桶图标：与 MCP 连接器列表、知识库卡片保持同一套路径与线宽
 const TRASH_SVG = '<svg slot="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -131,8 +136,15 @@ function scheduleName(task) {
 
 function renderActionButtons(task) {
     const id = escapeHtml(task.id || '');
+    const busy = runningNow.has(task.id);
     let html = '';
     if (task.status === 'active') {
+        // 「立即运行」只对定时任务开放：事件监听类任务没有可立即执行的计划点，
+        // 服务端会对它们返回 400，所以界面上不给入口。
+        const isEventTrigger = !!(task.trigger && task.trigger.type === 'event');
+        if (!isEventTrigger) {
+            html += '<oc-icon-button size="xs" class="oc-schedule-icon-btn" data-schedule-action="run" data-schedule-id="' + id + '" title="立即运行（不影响下次计划）" aria-label="立即运行"' + (busy ? ' disabled' : '') + '>' + RUN_SVG + '</oc-icon-button>';
+        }
         html += '<oc-icon-button size="xs" class="oc-schedule-icon-btn" data-schedule-action="pause" data-schedule-id="' + id + '" title="暂停" aria-label="暂停">' + PAUSE_SVG + '</oc-icon-button>';
     } else if (task.status === 'paused') {
         html += '<oc-icon-button size="xs" class="oc-schedule-icon-btn" data-schedule-action="resume" data-schedule-id="' + id + '" title="恢复" aria-label="恢复">' + PLAY_SVG + '</oc-icon-button>';
@@ -251,6 +263,7 @@ function onScheduleListClick(event) {
         const action = button.dataset.scheduleAction;
         if (action === 'pause') pauseSchedule(id);
         else if (action === 'resume') resumeSchedule(id);
+        else if (action === 'run') runScheduleNow(id);
         else if (action === 'delete') deleteSchedule(id);
         return;
     }
@@ -277,6 +290,30 @@ async function resumeSchedule(id) {
         refreshSchedulePanel();
     } catch (e) {
         showApiError('恢复失败: ', e);
+    }
+}
+
+/** 立即运行一次（OpenCode 2.4.5 新端点 POST /api/experimental/automation/{id}/run）。
+ *  语义：立即跑一次，不改变下次计划的时间，运行次数和 lastOutcome 照常记录。
+ *  点击后本条目进入禁用态 2.5 秒，防止连点或与计划触发撞车。 */
+async function runScheduleNow(id) {
+    if (!id || runningNow.has(id)) return;
+    runningNow.add(id);
+    renderSchedulePanel(); // 立刻显示禁用态（列表整体重绘，按钮不需要单独处理）
+    setTimeout(function () {
+        runningNow.delete(id);
+        renderSchedulePanel();
+    }, 2500);
+    try {
+        await api.OpenCodeCall('POST', API_BASE + '/' + encodeURIComponent(id) + '/run');
+        showToast('已触发一次运行，不影响下次计划', 'success');
+        refreshSchedulePanel();
+        // runCount / lastOutcome 由服务端异步写回，稍后再刷一次拿到最新结果
+        setTimeout(refreshSchedulePanel, 2000);
+    } catch (e) {
+        runningNow.delete(id);
+        renderSchedulePanel();
+        showApiError('立即运行失败: ', e);
     }
 }
 

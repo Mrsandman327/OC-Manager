@@ -372,10 +372,20 @@ export function handleOcEvent(event) {
         } else if (type.includes('replied')) {
             // 权限已响应（本机或网页端等其他客户端）：关闭对应弹窗
             closePermissionModal(props.requestID || props.id);
+        } else if (type.includes('cancel')) {
+            // 2.4.5 起，删除或移动会话会取消它挂着的权限请求。
+            // 这里必须把对应弹窗一起关掉，否则会残留一个点不动的授权框（回复会 404）。
+            closePermissionModal(props.requestID || props.id);
         } else if (isMessageCacheWanted(eventSid)) {
             // 只提示本客户端打开标签的权限事件；其他客户端的会话不打扰当前用户。
             showToast('权限请求: ' + (props.action || props.permission || 'tool'), 'warning');
         }
+    }
+
+    // 会话表单取消（2.4.5）：OC Manager 目前没有表单弹窗，这里只做兜底清理，
+    // 避免以后接入表单后，会话被删除/移动留下打不开的交互。
+    if ((type === 'form.cancelled' || type === 'form.canceled') && (props.requestID || props.id)) {
+        closePermissionModal(props.requestID || props.id);
     }
 
     if (type === 'session.error' && eventSid && props.error) {

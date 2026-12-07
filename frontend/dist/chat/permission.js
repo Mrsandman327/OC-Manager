@@ -147,6 +147,9 @@ export async function showPermissionRequest(props) {
     }
     const action = props.action || props.permission || props.type || 'tool';
     const resources = props.resources || props.patterns || [];
+    // 2.4.4 的 experimental.tool.auto 策略会给请求打上 metadata.required：
+    // 意思是这次必须人工决策，服务端去掉了 save 字段、不再接受「始终允许」。
+    const required = !!(props.metadata && props.metadata.required);
     // 标题显示真正所属的会话名称：普通会话是自己，子任务是父会话。
     const sessionTitle =
         (store.sessionMap && store.sessionMap[ownerSessionID] && store.sessionMap[ownerSessionID].title) ||
@@ -154,7 +157,7 @@ export async function showPermissionRequest(props) {
         '';
     // 已在队列中（重复事件）则忽略
     if (pendingQueue.some(r => r.id === id)) return;
-    pendingQueue.push({ id, sessionID, isSubtask, action, resources, sessionTitle });
+    pendingQueue.push({ id, sessionID, isSubtask, action, resources, sessionTitle, required });
 
     const modal = document.getElementById('permissionModal');
     if (!modal) {
@@ -193,6 +196,9 @@ function showNextPermission() {
     resBox.innerHTML = req.resources.length
         ? req.resources.map(r => '<div class="oc-perm-res">' + escapeHtml(r) + '</div>').join('')
         : '<div class="oc-perm-res muted">（无特定资源）</div>';
+    // required 请求不能「始终允许」：隐藏按钮，避免点了被服务端拒绝
+    const alwaysBtn = document.getElementById('btnPermAlways');
+    if (alwaysBtn) alwaysBtn.style.display = req.required ? 'none' : '';
     modal.style.display = 'flex';
 }
 
@@ -203,6 +209,8 @@ function showNextPermission() {
 export async function respondPermission(reply) {
     const p = currentPermission;
     if (!p) return;
+    // 兜底：required 请求不允许「始终允许」（按钮已隐藏，防止程序化触发）
+    if (reply === 'always' && p.required) return;
     try {
         // v2 只提供按会话的回复端点（v1 的全局 /permission/{id}/reply 已移除）：
         // POST /api/session/{id}/permission/{requestID}/reply，请求体字段为 decision 而非 reply。
