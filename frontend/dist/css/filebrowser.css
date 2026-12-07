@@ -1338,6 +1338,12 @@ body.fb-term-resizing .fb-term-host { pointer-events: none; }
     display: none;
 }
 .fb-term-host.active { display: block; }
+/* xterm 在 contextmenu 阶段才把隐藏的 .xterm-helper-textarea 移到鼠标下，
+   所以第一次右键的 event.target 仍是画布层；Wails v3 运行时会把它当「非输入框」
+   统一 preventDefault。显式放行原生菜单，避免终端要右键两次才出现。 */
+.fb-term-host {
+    --default-contextmenu: show;
+}
 .fb-term-host .xterm { height: 100%; }
 .fb-term-host .xterm-viewport::-webkit-scrollbar { width: 10px; }
 .fb-term-host .xterm-viewport::-webkit-scrollbar-thumb {
