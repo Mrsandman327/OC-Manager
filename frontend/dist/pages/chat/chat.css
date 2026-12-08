@@ -1258,16 +1258,24 @@ button.oc-head-icon-btn svg {
 
 .oc-input-bar {
     position: relative;
-    /* 整块输入区做成一张圆角卡片：模型行 / 输入框 / 附件与发送三行都装在里面 */
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    margin: 0 6px 8px;
+    /* 整块输入区做成一张圆角卡片：模型行 / 输入框 / 附件与发送三行都装在里面。
+       悬浮感只作用在卡片本身：浅色靠极轻投影，深色靠更亮的卡片底色 + 投影 + 顶部高光；
+       不改变聊天区大背景。 */
+    background: var(--input-float-bg);
+    border: 1px solid var(--input-float-border);
+    border-radius: 14px;
+    margin: 0 10px 10px;
     padding: 0;
+    box-shadow: var(--input-float-shadow);
+    transition: box-shadow 0.2s ease, border-color 0.2s ease;
     /* 不能裁切：命令面板 / 知识库面板 / 权限弹层都是从卡片顶部
        向上展开的绝对定位元素，overflow: hidden 会把它们剪掉 */
     overflow: visible;
     flex-shrink: 0;
+}
+.oc-input-bar:focus-within {
+    border-color: var(--input-float-border-focus);
+    box-shadow: var(--input-float-shadow-focus);
 }
 
 .oc-input-wrap {
