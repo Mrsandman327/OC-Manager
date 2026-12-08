@@ -15,6 +15,7 @@ import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, nor
 import { sanitizeMarkedHtml } from '../core/sanitize.js';
 // 本地图片：把 Markdown 里的 C:\... / file:// / 相对路径替换为 data URL
 import { hydrateLocalImages } from '../core/local-images.js';
+import { enhanceLocalPaths } from './local-path.js';
 // 时间/数字格式化统一走 core/format.js
 import { formatToolDuration, formatCompactNumber, formatDateTime } from '../core/format.js';
 // Code Mode 的 execute 脚本：轻量语法高亮（无第三方依赖）
@@ -2131,6 +2132,11 @@ export function renderTextPart(part) {
         : `<pre>${escapeHtml(text || '')}</pre>`;
     // 本地图片（C:\... / file:// / 相对路径）异步替换为 data URL，避免破图
     hydrateLocalImages(el, currentDir());
+    // 正文里的本地绝对路径变成可点击链接。流式输出中路径可能不完整，
+    // 等 part 有结束时间后再扫描；历史消息没有 time 字段则直接处理。
+    if (!part.time || part.time.end || part.time.completed) {
+        enhanceLocalPaths(el);
+    }
     return el;
 }
 

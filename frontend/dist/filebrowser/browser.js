@@ -1052,7 +1052,15 @@ export function openFileBrowserModal(rootDir, options) {
     syncTerminalEntry(rootDir || '');
     // 开始轮询感知文件增删/重命名（关闭弹窗时停止）
     startFileBrowserAutoRefresh();
-    loadFileBrowserList('/');
+    // 可选：打开后直接定位并预览指定文件（initialPath 是相对 rootDir 的路径）
+    var initialPath = (options && options.initialPath) ? String(options.initialPath) : '';
+    loadFileBrowserList('/').then(function() {
+        if (!initialPath) return;
+        var st = store.fileBrowserState;
+        var target = initialPath.charAt(0) === '/' ? initialPath : '/' + initialPath;
+        if (!st.rootNode || !findNodeByPath(st.rootNode, target)) return;
+        handleTreeFileClick(target);
+    });
 }
 
 export function closeFileBrowserModal() {

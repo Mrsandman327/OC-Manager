@@ -247,6 +247,24 @@ oc-context-menu::part(icon-import) {
     border-left: 1px solid rgba(0,0,0,0.06); 
 }
 
+/* 正文里的本地文件路径：可点击，打开内嵌文件浏览器。
+   用点线下划线，和普通链接区分，悬停变实线。 */
+.oc-local-path {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.oc-local-path:hover {
+    text-decoration-style: solid;
+}
+/* 原来是行内代码的路径：保留等宽字形，和普通正文路径区分 */
+.oc-local-path-code {
+    font-family: "Consolas", "Microsoft YaHei", monospace;
+    font-size: 0.94em;
+}
+
 /* ── 会话卡片：视觉主体（圆角、间距、hover 抬升、active 指示条） ── */
 .oc-tree-session {
     cursor: pointer;

@@ -11,6 +11,7 @@ import { messageActionText } from './render.js';
 // 分叉逻辑与命令面板 /fork 共用一份实现，避免两处各写一遍请求与响应解析
 import { forkSessionAt } from './cmd-palette.js';
 import { openKbEntryModal } from '../views/knowledge.js';
+import { openLocalPath } from './local-path.js';
 
 /** 在指定会话的消息缓存里按 id 找消息条目。 */
 function findMessage(sessionId, messageId) {
@@ -62,6 +63,13 @@ function collectTitle(text) {
 
 /** 点击操作按钮：所有动作都从当前会话缓存里取原文，避免把大段文本塞进 DOM 属性。 */
 export async function handleMessageActionClick(event) {
+    // 正文里的本地路径链接：交给内嵌文件浏览器打开，不参与消息操作行逻辑
+    const localPath = event.target.closest('.oc-local-path');
+    if (localPath) {
+        event.preventDefault();
+        openLocalPath(localPath.dataset.path);
+        return;
+    }
     const btn = event.target.closest('.oc-msg-action');
     if (!btn) return;
     const row = btn.closest('.oc-msg-actions');
