@@ -17,7 +17,7 @@ import { startEventStream } from './events.js';
 import { buildTree } from './tree.js';
 import { loadAgentModelSelectors } from './session.js';
 import { initSearch, initUserNav } from './search.js';
-import { initSchedules } from './schedules.js';
+import { initSchedules, refreshSchedulePanel } from './schedules.js';
 import { unwrap } from '../../core/v2compat.js';
 
 // 注册服务状态刷新实现：session.js 打开会话（拿到目录）后会调用它重新拉取 MCP/插件状态
@@ -665,6 +665,7 @@ export async function stopWeb() {
         clearTimeout(store.sessionRefreshTimer);
         updateWebUI();
         clearClientUI();
+        refreshSchedulePanel();
         document.getElementById('ocTree').innerHTML = '<div class="empty-state empty-state--sm">启动服务后加载项目树</div>';
         showToast('已停止', 'info');
     } catch (e) {
