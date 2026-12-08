@@ -6,7 +6,7 @@
 name: "oc-manager"
 arch: ${GOARCH}
 platform: "linux"
-version: "2.0.4"
+version: "2.1.3"
 section: "default"
 priority: "extra"
 maintainer: "Linsn"
