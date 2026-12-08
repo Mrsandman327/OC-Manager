@@ -1,0 +1,88 @@
+/* ============================================================
+   响应式（窄屏 / 手机端）
+   ------------------------------------------------------------
+   必须在所有页面样式之后加载：窄屏规则要覆盖页面里的常规布局。
+   ============================================================ */
+
+@media (max-width: 800px) {
+    /* 移动端侧栏是 fixed 抽屉，不存在可拖拽的固定边界 */
+    .oc-tree-resize-handle {
+        display: none;
+    }
+    .sidebar {
+        display: none;
+    }
+    .main-layout {
+        padding-left: 0;
+    }
+    .oc-client,
+    .oc-client.hide-left,
+    .oc-client.hide-right,
+    .oc-client.hide-left.hide-right {
+        grid-template-columns: 1fr;
+        transition: none;
+    }
+    /* 单列布局下取消桌面的 grid-column 定位 */
+    .oc-sessions,
+    .oc-chat,
+    .oc-sidepanel {
+        grid-column: auto;
+    }
+    .oc-sessions {
+        position: fixed;
+        top: var(--header-height);
+        left: 0;
+        bottom: 0;
+        width: min(70vw, 320px);
+        z-index: 210;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease, border 0.2s ease;
+        box-shadow: var(--shadow-lg);
+    }
+    .oc-client.mobile-tree-open .oc-sessions {
+        transform: translateX(0);
+    }
+    .hide-left .oc-sessions {
+        border-right: 1px solid var(--border);
+    }
+    .oc-mobile-tree-mask {
+        position: fixed;
+        top: var(--header-height);
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0,0,0,0.3);
+        z-index: 205;
+        display: block;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+    }
+    .oc-client.mobile-tree-open .oc-mobile-tree-mask {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .oc-toggle-left,
+    .oc-toggle-right,
+    .oc-sidepanel {
+        display: none;
+    }
+    .oc-chat-head-mobile-toggle {
+        display: inline-flex;
+    }
+    /* 窄屏没有 Tab 列表：标题占据整行剩余宽度 */
+    .oc-chat-mobile-title {
+        display: block;
+    }
+    .oc-tabs-list {
+        display: none;
+    }
+    /* 移动端顶栏：隐藏终端/启动按钮，只保留主题切换 */
+    .header-actions #btnWtOpen,
+    .header-actions #btnToggleWeb {
+        display: none;
+    }
+    .header-theme-toggle {
+        display: inline-flex;
+    }
+}

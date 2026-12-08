@@ -6,23 +6,26 @@
     <title>OC Manager</title>
     <!-- 弹窗外壳放在 style.css 之前：它只是「默认外观」，
          style.css 里各弹窗自己的 width / max-height / 圆角覆盖要能压过它 -->
-    <link rel="stylesheet" href="/css/modal.css" />
-    <link rel="stylesheet" href="/css/style.css" />
+    <link rel="stylesheet" href="/styles/tokens.css" />
+    <link rel="stylesheet" href="/styles/base.css" />
+    <link rel="stylesheet" href="/components/modal/modal.css" />
     <!-- 视图级样式：从 style.css 按功能域拆出，这里只是并列加载；
          各文件的选择器互不重叠，顺序不影响结果，但统一放在 style.css 之后 -->
-    <link rel="stylesheet" href="/css/knowledge.css" />
-    <link rel="stylesheet" href="/css/settings.css" />
-    <link rel="stylesheet" href="/css/filebrowser.css" />
-    <link rel="stylesheet" href="/css/omo.css" />
-    <link rel="stylesheet" href="/css/skills.css" />
-    <link rel="stylesheet" href="/css/models.css" />
-    <link rel="stylesheet" href="/css/tree.css" />
-    <link rel="stylesheet" href="/css/misc.css" />
+    <link rel="stylesheet" href="/pages/knowledge/knowledge.css" />
+    <link rel="stylesheet" href="/pages/settings/settings.css" />
+    <link rel="stylesheet" href="/pages/filebrowser/filebrowser.css" />
+    <link rel="stylesheet" href="/pages/omo/omo.css" />
+    <link rel="stylesheet" href="/pages/skills/skills.css" />
+    <link rel="stylesheet" href="/pages/models/models.css" />
+    <link rel="stylesheet" href="/pages/chat/chat.css" />
+    <link rel="stylesheet" href="/styles/utilities.css" />
+    <!-- 响应式规则必须最后加载，覆盖各页面的常规布局 -->
+    <link rel="stylesheet" href="/styles/responsive.css" />
     <!-- 控件级样式：按钮、输入、搜索、开关，按需覆盖 style.css 里的宿主布局 -->
     <!-- 主按钮单独一套：改主按钮样式不会影响普通按钮 -->
-    <link rel="stylesheet" href="/css/empty.css" />
-    <link rel="stylesheet" href="/css/toast.css" />
-    <link rel="stylesheet" href="/css/field.css" />
+    <link rel="stylesheet" href="/components/empty/empty.css" />
+    <link rel="stylesheet" href="/components/toast/toast.css" />
+
     <script src="/lib/marked.min.js"></script>
     <script src="/lib/qrcode.min.js"></script>
     <!-- Office 预览：Word / Excel 用 @js-preview/*，PPT 用 pptx-preview，
@@ -1622,19 +1625,19 @@
          这样独立窗口不会重复执行主工作台的启动逻辑，也不会产生跨窗口副作用。 -->
     <script type="module">
         // 自定义元素先注册：文件浏览器独立窗口不加载 main.js，否则 <oc-button> 不会升级
-        import '/components/oc-button.js';
-        import '/components/oc-icon-button.js';
-        import '/components/oc-radio-button.js';
-        import '/components/oc-check-button.js';
-        import '/components/oc-tab.js';
-        import '/components/oc-context-menu.js';
-        import '/components/oc-input.js';
-        import '/components/oc-textarea.js';
-        import '/components/oc-select.js';
-        import '/components/oc-switch.js';
-        import '/components/oc-search.js';
+        import '/components/button/button.js';
+        import '/components/icon-button/icon-button.js';
+        import '/components/radio-button/radio-button.js';
+        import '/components/check-button/check-button.js';
+        import '/components/tab/tab.js';
+        import '/components/context-menu/context-menu.js';
+        import '/components/input/input.js';
+        import '/components/textarea/textarea.js';
+        import '/components/select/select.js';
+        import '/components/switch/switch.js';
+        import '/components/search/search.js';
         if (new URLSearchParams(window.location.search).get('view') === 'filebrowser') {
-            import('/filebrowser/entry.js').then(function(m) { m.initStandaloneFileBrowser(); });
+            import('/pages/filebrowser/entry.js').then(function(m) { m.initStandaloneFileBrowser(); });
         } else {
             import('/main.js');
         }

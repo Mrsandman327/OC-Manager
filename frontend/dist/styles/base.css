@@ -1,0 +1,764 @@
+/* ========== 基础重置 ========== */
+*, *::before, *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html, body {
+    height: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1.47;
+    letter-spacing: -0.022em;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* ========== 原生表单元素兜底 ========== */
+/* 控件外观全部由 oc-input / oc-select / oc-textarea 的影子 DOM 负责，
+   这里只让仍可能出现的原生控件继承页面字体，避免回落到浏览器默认宋体。
+   原来的「全局表单元素」段（padding / 边框 / 圆角 / 聚焦色 / placeholder 色）
+   已删除：全项目已没有匹配的原生控件——两个 file input 都 hidden，
+   checkbox / radio 靠 .mod-chip、.preset-radio 自己的样式，
+   唯一命中 input:not([type]) 的是 core/utils.js 里 opacity:0 的复制兜底元素。 */
+input,
+select,
+textarea {
+    font-family: inherit;
+}
+
+/* ========== 输入组件：放行 WebView2 原生右键菜单 ==========
+   Wails v3 运行时会接管 window 上的 contextmenu，判断依据是 event.target；
+   而事件从 Shadow DOM 冒泡出来时 target 已被重定向为宿主元素
+   （oc-input / oc-textarea），既不是 input/textarea，也不是可编辑区域，
+   于是统一 preventDefault，右键没有任何菜单。
+   --default-contextmenu 是 Wails 预留的 CSS 变量（见其 contextmenu.ts），
+   设为 show 即直接放行，由 WebView2 弹出系统原生菜单。 */
+oc-input,
+oc-textarea {
+    --default-contextmenu: show;
+}
+
+/* ========== 滚动条 (Apple 风格) ========== */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.3);
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(128, 128, 128, 0.5);
+}
+[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
+    background: rgba(200, 200, 200, 0.5);
+}
+
+
+/* ========== 顶部导航栏 ========== */
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--header-height);
+    padding: 0 17px;
+    background: var(--bg-sidebar);
+    /* 顶部栏与下方 canvas 已有色差，不再画边线 */
+    border-bottom: none;
+    flex-shrink: 0;
+    -webkit-app-region: drag;
+}
+
+/* 顶部标题：行为上是「折叠/展开侧边栏」的按钮（chat/navigation.js 绑定），
+   在此补上按钮态的视觉反馈：hover 浮出色块、按压轻微回缩。
+   内边距用等量左负外边距抵消，文字视觉位置保持不动、也撑不破 48px 的 header；
+   颜色走主题变量，深浅主题自动适配 */
+.app-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    margin-left: -10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+/* hover：浮现与侧边栏导航项同源的浅色块，提示「这里可以点」 */
+.app-title:hover {
+    transform: scale(1.03);
+}
+
+/* 按压：背景加深一档 + 与 .btn:active 同款的轻微缩放，保持克制 */
+.app-title:active {
+    background: var(--bg-sidebar-active);
+    transform: scale(0.97);
+}
+
+/* 键盘聚焦：沿用项目统一的 accent 外描边风格 */
+.app-title:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* 标题左侧图标：随侧栏展开/折叠切换（展开=收起图标，折叠=展开图标） */
+.app-title-icon {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    background: currentColor;
+    -webkit-mask-image: url("../assets/sidebar-hide.svg");
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    -webkit-mask-size: contain;
+    mask-image: url("../assets/sidebar-hide.svg");
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: contain;
+}
+/* 侧栏折叠：显示「展开侧栏」图标 */
+.app-title.sidebar-collapsed .app-title-icon {
+    -webkit-mask-image: url("../assets/sidebar-show.svg");
+    mask-image: url("../assets/sidebar-show.svg");
+}
+
+/* 按钮体系（.btn 及变体 / 尺寸档位）已抽到 css/button.css，组件见 components/button.js */
+
+/* 工具按钮图标：assets SVG 作遮罩，颜色随按钮文字（全站统一的 mask 机制） */
+.btn-terminal-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    background: currentColor;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    -webkit-mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: contain;
+}
+
+.btn-terminal-icon {
+    -webkit-mask-image: url("../assets/终端.svg");
+    mask-image: url("../assets/终端.svg");
+}
+
+/* 右侧面板标题（服务状态/子任务/待办事项）图标：assets 下对应 SVG 作遮罩，固定 #8a8a8a 灰色（不随标题文字色） */
+.oc-panel-icon {
+    display: inline-block;
+    flex-shrink: 0;
+    background: currentColor;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    -webkit-mask-size: contain;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: contain;
+}
+
+.oc-panel-icon-service,
+.oc-panel-icon-subtask,
+.oc-panel-icon-todo,
+.oc-panel-icon-schedule{
+    width: 14px;
+    height: 14px;
+}
+
+.oc-panel-icon-service {
+    -webkit-mask-image: url("../assets/服务状态.svg");
+    mask-image: url("../assets/服务状态.svg");
+}
+
+.oc-panel-icon-subtask {
+    -webkit-mask-image: url("../assets/子任务.svg");
+    mask-image: url("../assets/子任务.svg");
+}
+
+.oc-panel-icon-todo {
+    -webkit-mask-image: url("../assets/待办事项.svg");
+    mask-image: url("../assets/待办事项.svg");
+}
+
+.oc-panel-icon-schedule {
+    -webkit-mask-image: url("../assets/定时任务.svg");
+    mask-image: url("../assets/定时任务.svg");
+}
+
+
+/* ========== 主布局 ========== */
+.main-layout {
+    display: flex;
+    flex: 1;
+    height: calc(100vh - var(--header-height));
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+}
+
+
+/* ========== 侧边栏 ========== */
+.sidebar {
+    width: var(--sidebar-width);
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 8px 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    /* 折叠/展开：宽度平滑过渡（与导航文字淡出/收窄联动） */
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    margin: 1px 0;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 14px;
+    font-weight: 500;
+    transition: all var(--transition);
+    position: relative;
+}
+
+.nav-item:hover {
+    background: var(--bg-sidebar-hover);
+    color: var(--text-primary);
+}
+
+.nav-item.active {
+    background: var(--bg-sidebar-active);
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+/* 侧边栏图标：CSS mask 渲染 assets SVG，颜色由变量控制，随主题/状态变化 */
+.nav-icon {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    background: var(--text-muted);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    transition: background-color 0.15s ease;
+}
+.nav-item:hover .nav-icon {
+    background: var(--text-secondary);
+}
+.nav-item.active .nav-icon {
+    background: var(--text-primary);
+}
+.nav-item[data-view="view-opencode"] .nav-icon {
+    -webkit-mask-image: url("../assets/工作区.svg");
+    mask-image: url("../assets/工作区.svg");
+}
+.nav-item[data-view="view-providers"] .nav-icon {
+    -webkit-mask-image: url("../assets/供应商.svg");
+    mask-image: url("../assets/供应商.svg");
+}
+.nav-item[data-view="view-omo"] .nav-icon {
+    -webkit-mask-image: url("../assets/OMO.svg");
+    mask-image: url("../assets/OMO.svg");
+}
+.nav-item[data-view="view-skills"] .nav-icon {
+    -webkit-mask-image: url("../assets/技能.svg");
+    mask-image: url("../assets/技能.svg");
+}
+/* 知识库（新增功能，与其它导航项同一套 mask 渲染方式） */
+.nav-item[data-view="view-knowledge"] .nav-icon {
+    -webkit-mask-image: url("../assets/知识库.svg");
+    mask-image: url("../assets/知识库.svg");
+}
+
+.nav-label {
+    flex: 1;
+    font-size: 13px;
+    font-family: Arial;
+    letter-spacing: normal;
+    /* 折叠/展开：文字淡出 + 收窄过渡（替代 display:none 硬切） */
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 1;
+    max-width: 200px;
+    transition: opacity 0.16s ease, max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar.collapsed {
+    width: 60px;
+}
+
+.sidebar.collapsed .nav-item {
+    justify-content: center;
+    gap: 0;
+    padding: 8px 6px;
+}
+
+.sidebar.collapsed .nav-label {
+    opacity: 0;
+    max-width: 0;
+}
+
+.sidebar.collapsed .nav-icon {
+    margin: 0 auto;
+}
+
+/* 底部「消息 / 版本」：与上方导航项共用 .nav-item / .nav-label / .nav-icon 的样式与折叠动画 */
+.sidebar-notify {
+    margin-top: auto; /* 底部组整体推至侧栏最下方 */
+}
+
+/* 消息图标：原 SVG 画布很宽，cover 裁掉两侧空白，视觉尺寸与其它导航图标一致 */
+.nav-icon-message {
+    -webkit-mask-image: url("../assets/消息.svg");
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    -webkit-mask-size: cover;
+    mask-image: url("../assets/消息.svg");
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: cover;
+}
+.sidebar-notify-badge {
+    flex-shrink: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+}
+.sidebar-notify-badge[hidden] {
+    display: none;
+}
+.sidebar.collapsed .sidebar-notify-badge {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+}
+
+/* 通知历史面板：固定在侧栏右侧、入口上方 */
+.notify-panel {
+    position: fixed;
+    left: calc(var(--sidebar-width) + 8px);
+    bottom: 84px;
+    z-index: 900;
+    width: 340px;
+    max-width: calc(100vw - 80px);
+    max-height: min(460px, calc(100vh - 120px));
+    display: none;
+    flex-direction: column;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.notify-panel.open {
+    display: flex;
+}
+.sidebar.collapsed .notify-panel {
+    left: 68px;
+}
+.notify-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+.notify-panel-title {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.3px;
+}
+.notify-clear {
+    /* 已迁移到 <oc-button variant="bare" size="xs">：只传外观变量 */
+    --oc-btn-px: 6px;
+    --oc-btn-py: 3px;
+    --oc-btn-fs: 11px;
+    --oc-btn-radius: 5px;
+    --oc-btn-fg: var(--text-muted);
+}
+.notify-clear:hover:not([disabled]) {
+    --oc-btn-bg-hover: var(--danger-bg);
+    --oc-btn-fg-hover: var(--danger);
+}
+.notify-close {
+    /* 已迁移到 <oc-button variant="ghost" icon-only> */
+    width: 22px;
+    height: 22px;
+    --oc-btn-icon: 12px;
+    --oc-btn-fg: var(--text-muted);
+}
+.notify-close:hover:not([disabled]) {
+    --oc-btn-bg-hover: var(--bg-card-hover);
+    --oc-btn-fg-hover: var(--text-primary);
+}
+.notify-list {
+    overflow-y: auto;
+    padding: 6px;
+    min-height: 0;
+}
+.notify-empty {
+    padding: 28px 12px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.notify-item {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 7px;
+    padding: 7px 6px;
+    border-radius: 5px;
+}
+.notify-item + .notify-item {
+    border-top: 1px solid var(--border);
+}
+.notify-item:hover {
+    background: var(--bg-card-hover);
+}
+/* 日志式：时间 | 级别 | 消息 | 复制 */
+.notify-time {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 10.5px;
+    line-height: 20px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.notify-level {
+    min-width: 52px;
+    padding: 3px 5px;
+    border-radius: 3px;
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 14px;
+    letter-spacing: 0.4px;
+    text-align: center;
+}
+.notify-item.is-info .notify-level {
+    color: var(--accent);
+    background: var(--accent-ghost);
+}
+.notify-item.is-success .notify-level {
+    color: var(--success);
+    background: var(--success-bg);
+}
+.notify-item.is-error .notify-level {
+    color: var(--danger);
+    background: var(--danger-bg);
+}
+.notify-msg {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+}
+.notify-copy {
+    /* 已迁移到 <oc-button variant="bare" size="xs">：外观全部走组件变量 */
+    --oc-btn-px: 3px;
+    --oc-btn-py: 0;
+    --oc-btn-fs: 10px;
+    --oc-btn-h: 20px;
+    --oc-btn-radius: 3px;
+    --oc-btn-fg: var(--text-muted);
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+}
+.notify-item:hover .notify-copy,
+.notify-copy:focus-visible {
+    opacity: 1;
+}
+.notify-copy:hover:not([disabled]) {
+    --oc-btn-bg-hover: var(--accent-ghost);
+    --oc-btn-fg-hover: var(--accent);
+}
+/* 复制结果的颜色必须写进 --oc-btn-fg：宿主上的 color 进不了 Shadow DOM */
+.notify-copy.copied {
+    --oc-btn-fg: var(--success);
+    opacity: 1;
+}
+.notify-copy.copy-failed {
+    --oc-btn-fg: var(--danger);
+    opacity: 1;
+}
+
+
+/* ========== 内容区域 ========== */
+.content-area {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+
+/* ========== View 面板 ========== */
+.view-panel {
+    display: none !important;
+}
+
+.view-panel.active {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+
+
+
+/* ============================================================
+   响应式
+   ============================================================ */
+
+
+/* ========== 面板分层与标题条（unslop 重构） ==========
+   原则：分层靠背景差，边线只做兜底（8% 极淡）。
+   标题条横贯面板宽度，作为分区标识，不缩进、不切圆角。 */
+
+.main-layout {
+    background: var(--bg-canvas);
+    padding: 6px;
+    gap: 6px;
+    height: calc(100vh - var(--header-height));
+    box-sizing: border-box;
+}
+
+.sidebar {
+    border-right: none;
+    border-radius: var(--radius-lg);
+    background: var(--bg-sidebar);
+}
+
+.oc-sessions {
+    border-right: none;
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+    overflow: hidden;
+}
+
+.oc-chat {
+    border-radius: var(--radius-lg);
+    background: var(--bg-primary);
+    overflow: hidden;
+}
+
+.oc-sidepanel {
+    border-radius: var(--radius-lg);
+    background: var(--bg-secondary);
+    overflow: hidden;
+}
+
+/* 标题条：整行淡底，横贯面板宽度 */
+.oc-sessions-head,
+.oc-sidepanel .oc-panel-head,
+.oc-tree-summary,
+.oc-dir-bar,
+.oc-tabs-bar {
+    background: rgba(0, 0, 0, 0.025);
+    border-radius: 0;
+    border-top-color: transparent;
+    border-bottom-color: transparent;
+}
+
+.oc-sessions-head,
+.oc-sidepanel .oc-panel-head,
+.oc-tabs-bar {
+    height: 36px;
+    min-height: 36px;
+}
+
+[data-theme="dark"] .oc-sessions-head,
+[data-theme="dark"] .oc-sidepanel .oc-panel-head,
+[data-theme="dark"] .oc-tree-summary,
+[data-theme="dark"] .oc-dir-bar,
+[data-theme="dark"] .oc-tabs-bar {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* 会话条目：常态有底，与列表面板区分 */
+.oc-tree-session {
+    background: var(--bg-card);
+    border-color: transparent;
+}
+.oc-tree-session:hover {
+    background: var(--bg-card-hover);
+}
+.oc-tree-session.active {
+    background: var(--accent-ghost);
+}
+
+/* 子任务卡与定时任务卡：轻薄化，只留 8% 边线 */
+.oc-subtask-card {
+    background: var(--bg-card);
+    border-color: var(--border);
+}
+
+/* 搜索栏融入面板 */
+.oc-search-bar {
+    background: transparent;
+    border-bottom-color: transparent;
+}
+
+/* 输入卡片：整块圆角容器，内部三行（模型行 / 输入区 / 附件与发送） */
+
+/* 消息区左右留白与滚动条裁切 */
+.oc-messages-wrap {
+    padding: 0 12px;
+    overflow: hidden;
+}
+.oc-messages-tab {
+    scrollbar-gutter: stable;
+}
+
+/* 输入区拖拽手柄：默认一条淡线，hover 变主色 */
+.oc-input-resize-handle {
+    background: transparent;
+    height: 8px;
+}
+.oc-input-resize-handle::before {
+    opacity: 0.55;
+    background: var(--border);
+    width: 40px;
+    height: 3px;
+    border-radius: 2px;
+}
+.oc-input-resize-handle:hover::before,
+.oc-input-resize-handle.dragging::before {
+    opacity: 1;
+    background: var(--accent);
+}
+
+/* 侧栏 / 右栏拖拽手柄覆盖面板间隙 */
+
+/* 侧栏 / 右栏拖拽手柄：移到面板间隙上触发（面板 overflow hidden 会裁掉内部手柄）
+   定位按 grid 列宽 + gap 计算，正好覆盖 10px 的间隙 */
+.oc-client {
+    position: relative;
+}
+.oc-tree-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--tree-panel-width);
+    right: auto;
+    width: 6px;
+    z-index: 10;
+    cursor: ew-resize;
+    opacity: 0;
+    background: transparent;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+.oc-tree-resize-handle:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.oc-tree-resize-handle.dragging {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.oc-sidepanel-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: auto;
+    right: var(--sidepanel-width);
+    width: 6px;
+    z-index: 10;
+    cursor: ew-resize;
+    opacity: 0;
+    background: transparent;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+.oc-sidepanel-resize-handle:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.oc-sidepanel-resize-handle.dragging {
+    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* 清掉旧规则在 hover / 拖动时给整个热区刷的底色，
+   只保留 ::before 那条 2px 指示线 */
+.oc-tree-resize-handle:hover,
+.oc-tree-resize-handle.dragging,
+.oc-sidepanel-resize-handle:hover,
+.oc-sidepanel-resize-handle.dragging {
+    background: transparent;
+}
+
+/* ========== 管理视图：统一面板与工具条 ==========
+   知识库 / OMO / 技能 / 供应商等视图与主会话区保持同一套分层：
+   视图本身是一块白色圆角面板，顶部工具条用淡色条，不再画底边线 */
+/* 只给管理视图加白底圆角面板；会话视图（view-opencode）内部已有
+   canvas + 三块面板的分层，再加白底会把面板之间的灰缝盖掉 */
+.view-panel.active:not(#view-opencode) {
+    background: var(--bg-primary);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+/* 用 .view-panel 前缀提高优先级，覆盖 knowledge.css / omo.css 里后加载的同名规则 */
+.view-panel .kb-toolbar,
+.view-panel .omo-toolbar,
+.view-panel .pv-toolbar,
+.view-panel .stats-bar {
+    background: rgba(0, 0, 0, 0.025);
+    border-bottom-color: transparent;
+}
+[data-theme="dark"] .view-panel .kb-toolbar,
+[data-theme="dark"] .view-panel .omo-toolbar,
+[data-theme="dark"] .view-panel .pv-toolbar,
+[data-theme="dark"] .view-panel .stats-bar {
+    background: rgba(255, 255, 255, 0.04);
+}
+

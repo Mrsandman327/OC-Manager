@@ -6,9 +6,9 @@ import { store } from './state.js';
 import { formatApiError } from './v2compat.js';
 // Toast 实现已抽到 components/toast.js（样式 css/toast.css），这里只做转发，
 // 保持全项目既有的 showToast(message, type) 调用签名不变。
-import { showToast } from '../components/toast.js';
+import { showToast } from '../components/toast/toast.js';
 // 空态统一用 components/empty.js 生成（结构与样式见 css/empty.css）
-import { emptyHtml } from '../components/empty.js';
+import { emptyHtml } from '../components/empty/empty.js';
 // HTML 转义等纯函数已移到 core/escape.js。
 // 这里同时导入（本文件内部还要用）并原样转出（既有模块仍从 utils 导入），作为兼容层。
 import { escapeHtml, escapeAttr, safeText, normalizeNewlines } from './escape.js';

@@ -7,21 +7,21 @@
 // 模块导入（依赖关系显式声明）
 // ============================
 import { isBrowserRuntimeForMain, showToast, showApiError, isDesktopRuntime, loadWailsRuntime, bindOverlayClose } from './core/utils.js';
-import { enhanceSwitches } from './components/oc-switch.js';
-import { enhanceModals } from './components/modal.js';
+import { enhanceSwitches } from './components/switch/switch.js';
+import { enhanceModals } from './components/modal/modal.js';
 // 自定义元素（Shadow DOM）组件：导入即注册，模板里直接写标签
-import './components/oc-button.js';
-import './components/oc-icon-button.js';
-import './components/oc-radio-button.js';
-import './components/oc-check-button.js';
-import './components/oc-tab.js';
-import './components/oc-context-menu.js';
-import './components/oc-input.js';
-import './components/oc-textarea.js';
-import './components/oc-select.js';
-import './components/oc-switch.js';
-import './components/oc-search.js';
-import { enhanceButtons } from './components/oc-button.js';
+import './components/button/button.js';
+import './components/icon-button/icon-button.js';
+import './components/radio-button/radio-button.js';
+import './components/check-button/check-button.js';
+import './components/tab/tab.js';
+import './components/context-menu/context-menu.js';
+import './components/input/input.js';
+import './components/textarea/textarea.js';
+import './components/select/select.js';
+import './components/switch/switch.js';
+import './components/search/search.js';
+import { enhanceButtons } from './components/button/button.js';
 import { getTheme, setTheme } from './core/theme.js';
 import { api } from './core/apicall.js';
 import { store } from './core/state.js';
@@ -29,49 +29,49 @@ import { formatApiError } from './core/v2compat.js';
 import {
     isMobileTreeMode, toggleMobileTree, closeMobileTree,
     toggleSessions, toggleSidepanel,
-} from './chat/mobile.js';
+} from './pages/chat/mobile.js';
 import {
     applyProxyConfig, updateProxyPreview,
     copyFrontendWebUrl, persistFrontendWebConfigFromInputs, loadFrontendWebConfigToInputs,
     checkFrontendWebStatus, ensureLanIPv4,
-} from './chat/config.js';
+} from './pages/chat/config.js';
 import {
     toggleWeb, checkWebStatus, loadServiceStatus, launchTerminal,
-} from './chat/service.js';
-import { refreshTree, createNewSession } from './chat/tree.js';
-import { updateSendButton, scrollMessagesToBottom, updateScrollBottomButton } from './chat/render.js';
-import { respondPermission } from './chat/permission.js';
+} from './pages/chat/service.js';
+import { refreshTree, createNewSession } from './pages/chat/tree.js';
+import { updateSendButton, scrollMessagesToBottom, updateScrollBottomButton } from './pages/chat/render.js';
+import { respondPermission } from './pages/chat/permission.js';
 import {
     sendPrompt, abortSession, addAttachment, refreshCurrentSession,
     initTreePanelResize, loadTreePanelWidth, applyTreePanelWidth,
     initSidepanelResize, loadSidepanelWidth, applySidepanelWidth,
     treePanelWidth, sidepanelWidth,
-} from './chat/session.js';
-import { closeDirBrowserModal, goDirBrowserUp, selectDirBrowserCurrent, goDirBrowserPath } from './filebrowser/dir.js';
-import { bindFileBrowserEvents } from './filebrowser/entry.js';
+} from './pages/chat/session.js';
+import { closeDirBrowserModal, goDirBrowserUp, selectDirBrowserCurrent, goDirBrowserPath } from './pages/filebrowser/dir.js';
+import { bindFileBrowserEvents } from './pages/filebrowser/entry.js';
 import {
     showAddPresetModal, handleSlimSave, openSlimDir, setPresetSearchQuery,
-} from './views/omo-config.js';
+} from './pages/omo/omo.js';
 import {
     loadSkillsData, renderSkillList, bindSkillManagerEvents,
-} from './views/skill-manager.js';
-import { bindKnowledgeEvents } from './views/knowledge.js';
-import { bindMessageActions } from './chat/message-actions.js';
-import { loadProviders } from './views/provider.js';
+} from './pages/skills/skills.js';
+import { bindKnowledgeEvents } from './pages/knowledge/knowledge.js';
+import { bindMessageActions } from './pages/chat/message-actions.js';
+import { loadProviders } from './pages/models/models.js';
 // MCP 连接器配置弹窗（全局 mcp.servers，入口在模型服务工具栏）
-import { initMcpConfig } from './views/mcp-config.js';
+import { initMcpConfig } from './pages/mcp/mcp.js';
 // 知识库 @ 引用：输入框输入 @ 弹出知识库搜索面板（需 DOM 就绪后显式初始化）
-import { initKnowledgeRef } from './chat/knowledge-ref.js';
+import { initKnowledgeRef } from './pages/chat/knowledge-ref.js';
 // 配置弹窗：模块加载时绑定入口、主题、Web 服务与命令数据
-import './views/config-panel.js';
+import './pages/settings/settings.js';
 // 侧问面板（/btw）：绑定面板与悬浮按钮事件（悬浮按钮由 JS 动态创建）
-import { bindBtwPanelEvents } from './chat/btw.js';
+import { bindBtwPanelEvents } from './pages/chat/btw.js';
 // 副作用模块：聊天命令面板在模块顶层自绑定键盘/输入事件（无导出符号被消费）
-import './chat/cmd-palette.js';
+import './pages/chat/cmd-palette.js';
 // 副作用模块：侧边栏导航在模块顶层绑定点击事件并恢复折叠状态
-import './chat/navigation.js';
+import './pages/chat/navigation.js';
 // 副作用模块：左下角通知历史入口（存储与面板见 core/toast-history.js / chat/notifications.js）
-import './chat/notifications.js';
+import './pages/chat/notifications.js';
 
 // ============================
 // 工作区事件绑定

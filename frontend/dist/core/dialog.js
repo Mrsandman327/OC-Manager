@@ -7,8 +7,8 @@
 // ============================================================
 
 import { escapeHtml, escapeAttr } from './utils.js';
-import { buttonHtml } from '../components/oc-button.js';
-import { createModal, openModal, closeModal } from '../components/modal.js';
+import { buttonHtml } from '../components/button/button.js';
+import { createModal, openModal, closeModal } from '../components/modal/modal.js';
 
 /**
  * 显示确认弹窗。

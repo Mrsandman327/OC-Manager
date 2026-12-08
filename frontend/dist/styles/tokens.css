@@ -1,0 +1,176 @@
+/* ========== CSS 变量 — 浅色主题 (Apple 风格) ========== */
+:root {
+    /* 品牌色 — 唯一可交互色 */
+    --accent: #0066cc;
+    --accent-hover: #0077ed;
+    --accent-glow: rgba(0, 102, 204, 0.15);
+    --accent-ghost: rgba(0, 102, 204, 0.06);
+    /* 运行中状态色：与主色解耦。以后调整品牌色时，运行中的蓝不受影响，
+       与完成(绿)/失败(红)/中断(橙)保持同一套语义色板。 */
+    --running: #0066cc;
+    --running-ghost: rgba(0, 102, 204, 0.08);
+
+    /* 表面：三级层级（导航最深 → 列表/属性居中 → 会话区最浅）
+       --bg-canvas 是面板之间透出的窗口底，必须比所有面板更深，面板才有浮起感 */
+    --bg-canvas: #e9e9eb;
+    --bg-primary: #ffffff;
+    --bg-secondary: #f7f7f8;
+    --bg-card: #ffffff;
+    --bg-card-hover: #f2f2f4;
+    --bg-input: #ffffff;
+    --bg-sidebar: #eeeef0;
+    --bg-sidebar-hover: #e4e4e7;
+    --bg-sidebar-active: #dcdcdf;
+
+    /* 文字 */
+    --text-primary: #1d1d1f;
+    --text-secondary: #333333;
+    --text-muted: #86868b;
+    /* 三级文字：介于正文与弱化文本之间，用于知识库卡片摘要这类需要耐读的次要内容 */
+    --text-tertiary: #6e6e73;
+    /* 强调色背景上的文字（按钮/胶囊/选中高亮共用，避免各处硬编码白色） */
+    --text-on-accent: #fff;
+
+    /* 状态色 */
+    --success: #34c759;
+    --success-bg: rgba(52, 199, 89, 0.08);
+    --danger: #ff3b30;
+    --danger-bg: rgba(255, 59, 48, 0.08);
+    --warning: #ff9500;
+    --warning-bg: rgba(255, 149, 0, 0.08);
+
+    --success-glow: rgba(52, 199, 89, 0.15);
+
+    /* 代码区域与写入预览（知识库转化弹窗）：
+       等宽内容区底色/文字色，以及红绿 diff 的底色与前景色。
+       浅色主题下红绿都用低饱和底 + 可读前景，避免整块刺眼 */
+    --code-bg: #f6f6f8;
+    --code-text: #1d1d1f;
+    --diff-add-bg: rgba(52, 199, 89, 0.13);
+    --diff-add-text: #1a7f37;
+    --diff-del-bg: rgba(255, 59, 48, 0.12);
+    --diff-del-text: #c0392b;
+
+    /* 可悬浮卡片阴影（浅色）：近距锐利 + 中距柔和 + 远距扩散，三层叠加。
+       比全局 --shadow 明显更重，用来营造卡片「悬浮」的立体层次。
+       ⚠ 命名刻意与具体模块解耦（原 --kb-card-shadow）：
+         .kb-card 与 .skill-card 等不同形态的卡片共用同一套层次语言，
+         避免变量名带「kb」语义却被他处引用。
+       ⚠ 不改动全局 --shadow / --shadow-md / --shadow-lg，
+       避免波及命令行、文件树等其他模块 */
+    --card-shadow-float:
+        0 1px 2px rgba(0, 0, 0, 0.05),
+        0 6px 16px -4px rgba(0, 0, 0, 0.10),
+        0 16px 32px -12px rgba(0, 0, 0, 0.10);
+    /* hover：投影整体加深并向外扩散，配合 transform 上浮形成「抬升」手感 */
+    --card-shadow-float-hover:
+        0 2px 4px rgba(0, 0, 0, 0.07),
+        0 14px 28px -6px rgba(0, 0, 0, 0.14),
+        0 30px 60px -16px rgba(0, 0, 0, 0.16);
+
+    /* 边框 */
+    /* 边框统一降为 8% 的极淡线：面板与卡片的分层交给背景差，边线只做兜底 */
+    --border: rgba(23, 23, 23, 0.08);
+    --border-light: rgba(23, 23, 23, 0.12);
+    --border-pale: #f0f0f0;
+
+    /* 阴影 — Apple 只用一种极轻阴影 */
+    --shadow: 0 1px 3px rgba(0,0,0,0.06);
+    --shadow-md: 0 2px 8px rgba(0,0,0,0.08);
+    --shadow-lg: 0 4px 16px rgba(0,0,0,0.12);
+
+    /* 圆角 (Apple 风格) */
+    --radius-xs: 6px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 9999px;
+
+    /* 过渡 */
+    --transition: 0.2s ease;
+
+    /* 布局 */
+    --header-height: 48px;
+    --sidebar-width: 140px;
+
+    /* 兼容旧变量名：统一指向上面已有的语义变量，避免同名含义分散维护 */
+    --bg-code: var(--bg-secondary);
+    --bg-tag: var(--bg-input);
+    --text-dim: var(--text-muted);
+    /* 浅色主题：浏览器原生控件按浅色渲染 */
+    color-scheme: light;
+}
+
+/* ========== CSS 变量 — 深色主题 (Apple 暗色覆盖) ========== */
+[data-theme="dark"] {
+    /* 深色下层级反过来：导航最亮 → 列表/属性居中 → 会话区最暗，视觉重心仍在内容 */
+    --bg-canvas: #323233;
+    --bg-primary: #161618;
+    --bg-secondary: #1d1d1f;
+    --bg-card: #232325;
+    --bg-card-hover: #2a2a2c;
+    --bg-input: #202021;
+    --bg-sidebar: #262628;
+    --bg-sidebar-hover: #2f2f31;
+    --bg-sidebar-active: #38383b;
+
+    /* 深色模式主文字收暗到 #ccc，纯白长时间阅读偏刺眼 */
+    --text-primary: #cccccc;
+    --text-secondary: #a1a1a6;
+    --text-muted: #6e6e73;
+    /* 三级文字（深色下重新调亮，保证在深色卡片上的对比度） */
+    --text-tertiary: #9a9aa0;
+
+    --border: rgba(237, 237, 237, 0.08);
+    --border-light: rgba(237, 237, 237, 0.14);
+    --border-pale: rgba(237, 237, 237, 0.05);
+
+    --shadow: 0 1px 3px rgba(0,0,0,0.2);
+    --shadow-md: 0 2px 8px rgba(0,0,0,0.25);
+    --shadow-lg: 0 4px 16px rgba(0,0,0,0.35);
+
+    /* 暗色下品牌蓝需提亮 */
+    --accent: #2997ff;
+    --accent-hover: #40a5ff;
+    --accent-glow: rgba(41, 151, 255, 0.15);
+    --accent-ghost: rgba(41, 151, 255, 0.08);
+    /* 运行中状态色（深色主题用更亮的蓝，保证在深底上可辨） */
+    --running: #2997ff;
+    --running-ghost: rgba(41, 151, 255, 0.12);
+
+    --success: #30d158;
+    --success-bg: rgba(48, 209, 88, 0.12);
+    --danger: #ff453a;
+    --danger-bg: rgba(255, 69, 58, 0.12);
+    --warning: #ff9f0a;
+    --warning-bg: rgba(255, 159, 10, 0.12);
+
+    --success-glow: rgba(48, 209, 88, 0.15);
+
+    /* 代码区域与写入预览（深色）：底色压暗、前景提亮，红绿在深色背景上才够醒目 */
+    --code-bg: #1f1f22;
+    --code-text: #e8e8ea;
+    --diff-add-bg: rgba(48, 209, 88, 0.16);
+    --diff-add-text: #6ee7a0;
+    --diff-del-bg: rgba(255, 69, 58, 0.16);
+    --diff-del-text: #ff8a80;
+
+    /* 可悬浮卡片阴影（深色）：深色底吃光，浅色那套值搬过来几乎看不见，
+       因此黑色投影显著加重；末尾补一条顶部 inset 高光——深色面板受光时边缘会比
+       中间亮一线，用来把卡片从暗背景里「切」出来，避免整块糊在背景上。
+       与浅色同名变量成对，供 .kb-card / .skill-card 等共用 */
+    --card-shadow-float:
+        0 1px 2px rgba(0, 0, 0, 0.35),
+        0 6px 16px -4px rgba(0, 0, 0, 0.45),
+        0 16px 32px -12px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --card-shadow-float-hover:
+        0 2px 4px rgba(0, 0, 0, 0.45),
+        0 14px 28px -6px rgba(0, 0, 0, 0.55),
+        0 30px 60px -16px rgba(0, 0, 0, 0.60),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+    /* 深色主题：浏览器原生控件按深色渲染 */
+    color-scheme: dark;
+}
+
