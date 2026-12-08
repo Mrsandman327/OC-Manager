@@ -1,5 +1,6 @@
 # 构建产物
-build/*
+build/appicon.icon/Assets/
+build/linux/oc-manager.desktop
 # wails3 build 的输出目录（Taskfile 的 BIN_DIR），含十几 MB 的 exe，不应入库
 bin/
 # Task (go-task) 的任务校验缓存
