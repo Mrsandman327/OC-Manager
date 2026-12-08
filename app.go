@@ -25,6 +25,7 @@ import (
 	"oc-manager/service/knowledge"
 	"oc-manager/service/opencode"
 	"oc-manager/service/projectconfig"
+	"oc-manager/service/storage"
 	"oc-manager/service/web"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -130,6 +131,24 @@ func (a *App) GetDirEnabledSkills(dir string) []string {
 }
 
 // ListBrowsableDirs 返回目录浏览器当前层的目录列表。
+// GetStorageUsage 统计 exe 所在目录的存储占用，包含不可清理的类别。
+func (a *App) GetStorageUsage() storage.Usage {
+	root, err := storage.Root()
+	if err != nil {
+		return storage.Usage{Items: []storage.Item{}}
+	}
+	return storage.Scan(root)
+}
+
+// ClearStorage 清理指定的可清理类别，返回每项释放的大小与失败文件。
+func (a *App) ClearStorage(keys []string) ([]storage.ClearResult, error) {
+	root, err := storage.Root()
+	if err != nil {
+		return nil, err
+	}
+	return storage.Clear(root, keys)
+}
+
 func (a *App) ListBrowsableDirs(path string) ([]model.DirectoryEntry, error) {
 	return filebrowser.ListBrowsableDirs(path)
 }

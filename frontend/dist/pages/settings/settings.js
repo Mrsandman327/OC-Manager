@@ -6,7 +6,8 @@
 
 import { getTheme, setTheme } from '../../core/theme.js';
 import { api } from '../../core/apicall.js';
-import { escapeHtml, copyToClipboard } from '../../core/utils.js';
+import { escapeHtml, copyToClipboard, showToast } from '../../core/utils.js';
+import { showConfirm } from '../../core/dialog.js';
 import { store } from '../../core/state.js';
 import { loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs } from '../../pages/chat/config.js';
 
@@ -47,6 +48,8 @@ function switchSection(name) {
         loadConfigCommands();
     } else if (name === 'about') {
         loadAboutVersion();
+    } else if (name === 'storage') {
+        loadStorageUsage();
     }
 }
 
@@ -348,10 +351,109 @@ export function initConfigPanel() {
     });
 
     // 主题可能由其他地方（如旧的全局按钮）变更，打开配置时重新同步
+    $('#btnStorageRefresh')?.addEventListener('click', () => loadStorageUsage());
+    $('#btnStorageClean')?.addEventListener('click', () => cleanStorage());
+    $('#storageList')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.storage-clean-btn');
+        if (!btn) return;
+        const key = btn.dataset.key;
+        const label = btn.dataset.label || '';
+        const bytes = Number(btn.dataset.bytes) || 0;
+        if (key) cleanStorageKeys([key], '清理' + label, bytes);
+    });
     renderThemeSelection();
 }
 
 // 模块加载时初始化（DOM 已就绪）
+
+// ===== 存储统计与清理 =====
+let storageUsage = null;
+let storageLoading = false;
+
+function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let v = bytes;
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+        v /= 1024;
+        i++;
+    }
+    return (i === 0 ? v.toFixed(0) : v.toFixed(1)) + ' ' + units[i];
+}
+
+async function loadStorageUsage() {
+    if (storageLoading) return;
+    storageLoading = true;
+    const summary = $('#storageSummary');
+    if (summary) summary.textContent = '正在统计…';
+    try {
+        const data = await api.GetStorageUsage();
+        storageUsage = data;
+        renderStorage(data);
+    } catch (err) {
+        if (summary) summary.textContent = '统计失败：' + ((err && err.message) || err);
+    } finally {
+        storageLoading = false;
+    }
+}
+
+function renderStorage(data) {
+    const summary = $('#storageSummary');
+    const list = $('#storageList');
+    if (!summary || !list) return;
+    const items = data.items || [];
+    summary.innerHTML =
+        '<span>合计 <strong>' + formatBytes(data.total) + '</strong></span>' +
+        '<span class="storage-reclaim">可回收 <strong>' + formatBytes(data.reclaimable) + '</strong></span>';
+    list.innerHTML = items.map(it => {
+        const tag = it.cleanable
+            ? '<span class="storage-tag ok">可清理</span>'
+            : '<span class="storage-tag">保留</span>';
+        const action = it.cleanable && it.bytes > 0
+            ? '<button type="button" class="storage-clean-btn" data-key="' + it.key + '" data-label="' + escapeHtml(it.label) + '" data-bytes="' + it.bytes + '">清理</button>'
+            : '';
+        return '<div class="storage-row' + (it.cleanable ? ' cleanable' : '') + '">' +
+            '<div class="storage-main"><span class="storage-name">' + escapeHtml(it.label) + tag + '</span>' +
+            '<span class="storage-note">' + escapeHtml(it.note || '') + '</span></div>' +
+            '<span class="storage-size">' + formatBytes(it.bytes) + '</span>' +
+            action +
+            '</div>';
+    }).join('');
+}
+
+async function cleanStorageKeys(keys, title, bytes) {
+    if (!keys || !keys.length) {
+        showToast('没有可清理的内容', 'info');
+        return;
+    }
+    const ok = await showConfirm({
+        title: title || '清理',
+        message: '将释放约 ' + formatBytes(bytes || 0) +
+            '。缓存会在下次使用时重新下载，日志与备份删除后不可恢复。',
+        confirmText: '清理',
+        cancelText: '取消'
+    });
+    if (!ok) return;
+    try {
+        const results = await api.ClearStorage(keys);
+        const freed = results.reduce((s, r) => s + (r.freed || 0), 0);
+        const failed = results.reduce((s, r) => s + ((r.failed && r.failed.length) || 0), 0);
+        showToast('已释放 ' + formatBytes(freed) + (failed ? '，' + failed + ' 个文件未能删除' : ''), failed ? 'error' : 'success');
+        storageUsage = null;
+        loadStorageUsage();
+    } catch (err) {
+        showToast('清理失败：' + ((err && err.message) || err), 'error');
+    }
+}
+
+async function cleanStorage() {
+    const data = storageUsage;
+    if (!data) return;
+    const keys = (data.items || []).filter(it => it.cleanable && it.bytes > 0).map(it => it.key);
+    await cleanStorageKeys(keys, '清理可回收项', data.reclaimable);
+}
+
 initConfigPanel();
 
 // 供工具栏 WEB 服务按钮直接打开到对应分区

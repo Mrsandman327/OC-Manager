@@ -686,6 +686,10 @@
                         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
                         常用命令
                     </button>
+                    <button type="button" class="cfg-nav-item" data-cfg-section="storage">
+                        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+                        存储管理
+                    </button>
                     <button type="button" class="cfg-nav-item" data-cfg-section="about">
                         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
                         关于
@@ -910,6 +914,21 @@
                             <div class="cfg-cmd-foot">点击右侧「复制」可直接复制命令或接口路径。</div>
                         </div>
 
+                        <!-- 存储 -->
+                        <div class="cfg-section" data-cfg-section="storage">
+                            <div class="cfg-section-head">
+                                <h2>存储管理</h2>
+                                <p>统计应用目录的占用。缓存、日志、备份可以清理，会话数据、配置和运行时不会被删除。</p>
+                            </div>
+                            <div class="storage-summary-row">
+                                <div id="storageSummary" class="storage-summary">正在统计…</div>
+                                <oc-button variant="secondary" size="sm" id="btnStorageRefresh">重新统计</oc-button>
+                            </div>
+                            <div id="storageList" class="storage-list"></div>
+                            <div class="storage-actions">
+                                <oc-button variant="primary" size="sm" id="btnStorageClean">清理可回收项</oc-button>
+                            </div>
+                        </div>
                         <!-- 关于 -->
                         <div class="cfg-section" data-cfg-section="about">
                             <div class="cfg-section-head">
