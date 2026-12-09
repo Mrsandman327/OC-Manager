@@ -13,11 +13,11 @@
         <key>CFBundleIdentifier</key>
             <string>com.linsn.ocmanager.dev</string>
         <key>CFBundleVersion</key>
-            <string>2.0.4</string>
+            <string>2.1.3</string>
         <key>CFBundleGetInfoString</key>
             <string>OpenCode 全能工作台（开发版）</string>
         <key>CFBundleShortVersionString</key>
-            <string>2.0.4</string>
+            <string>2.1.3</string>
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <key>CFBundleIconName</key>
