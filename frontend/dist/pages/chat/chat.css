@@ -1666,9 +1666,11 @@ svg.i.is-spinning {
 /* 底部统一提交按钮行 */
 .oc-question-submit-row {
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
     margin-top: 14px;
-    padding-top: 12px;
+    padding: 12px 12px 14px;
     border-top: 1px solid var(--border);
 }
 
@@ -1702,19 +1704,26 @@ svg.i.is-spinning {
 }
 
 .oc-question-skip-btn {
-    padding: 6px 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 4px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
     font-size: 12px;
-    transition: color 0.15s, border-color 0.15s;
+    line-height: 1.4;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
 
 .oc-question-skip-btn:hover {
-    color: var(--text-primary);
-    border-color: var(--text-muted);
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-ghost);
 }
 
 .oc-question-skip-btn:disabled {

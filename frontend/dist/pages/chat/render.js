@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // chat-render.js — 消息渲染引擎
 // 负责消息列表渲染、12 种 part 类型渲染器、滚动管理和模型信息同步
 // 依赖：core/state.js、core/utils.js（escapeHtml, getActiveMessagesEl,
@@ -1561,7 +1561,8 @@ export function renderQuestionTool(part) {
                 // 点击只 toggle 选中状态，不提交、不关闭；直接更新当前 DOM
                 btn.addEventListener('click', () => {
                     // 多选判据：v2 表单字段用 type === 'multiselect'（老数据可能是 multiple 布尔）
-                    const isMulti = !!(q.multiple || q.type === 'multiselect');
+                    // opencode v2 实际字段是 multiSelect（布尔）；兼容旧的 multiple / type
+                    const isMulti = !!(q.multiSelect || q.multiple || q.type === 'multiselect');
                     let cur = part.__pendingAnswers[qi] || [];
                     if (isMulti) {
                         cur = cur.indexOf(optValue) >= 0 ? cur.filter(x => x !== optValue) : cur.concat([optValue]);
@@ -1608,6 +1609,10 @@ export function renderQuestionTool(part) {
                 optsDiv.appendChild(btn);
             });
             qBlock.appendChild(optsDiv);
+        }
+
+        // 自定义输入：有选项时作为补充，无选项时就是唯一输入方式
+        if (isRunning) {
 
             // 自定义输入（仅记录，无独立发送按钮，随底部总提交一起提交）
             const customRow = document.createElement('div');
@@ -1646,6 +1651,7 @@ export function renderQuestionTool(part) {
             qBlock.appendChild(customRow);
 
             // 跳过按钮
+            if (questions.length > 1) {
             const skipRow = document.createElement('div');
             skipRow.className = 'oc-question-skip-row';
             const skipBtn = document.createElement('button');
@@ -1682,6 +1688,7 @@ export function renderQuestionTool(part) {
             });
             skipRow.appendChild(skipBtn);
             qBlock.appendChild(skipRow);
+            }
         }
 
         body.appendChild(qBlock);
@@ -1697,6 +1704,22 @@ export function renderQuestionTool(part) {
     if (isRunning && questions.length) {
         const submitRow = document.createElement('div');
         submitRow.className = 'oc-question-submit-row';
+        // 单题：跳过按钮放左侧，点击后直接按未回答提交（不必再点提交）
+        if (questions.length === 1) {
+            // 用原生 button + 既有 .oc-question-skip-btn 样式，
+            // oc-button 会带来额外边框和 focus 外圈，与提交按钮不成套
+            const skipBtn = document.createElement('button');
+            skipBtn.type = 'button';
+            skipBtn.className = 'oc-question-skip-btn';
+            skipBtn.innerHTML = iconSvg('i-undo') + ' 跳过此问题';
+            skipBtn.addEventListener('click', function () {
+                part.__pendingSkipped[0] = true;
+                part.__pendingAnswers[0] = [];
+                part.__pendingCustom[0] = '';
+                submitAllAnswers();
+            });
+            submitRow.appendChild(skipBtn);
+        }
         const submitBtn = document.createElement('oc-button');
         submitBtn.className = 'oc-question-finish-btn';
         submitBtn.setAttribute('variant', 'primary');
