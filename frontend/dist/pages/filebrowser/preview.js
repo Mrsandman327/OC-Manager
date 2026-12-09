@@ -385,13 +385,25 @@ export function renderFilePreviewToolbar() {
         });
     }
     var searchBtn = document.getElementById('btnFilePreviewSearch');
-    if (searchBtn) {
+    // 工具栏多次渲染时同一按钮可能被重复获取，用标记确保监听器只绑定一次
+    if (searchBtn && !searchBtn.dataset.searchBound) {
+        searchBtn.dataset.searchBound = '1';
         refreshFileBrowserSearchButtonState();
-        searchBtn.addEventListener('click', function() {
-            if (state.previewEditorInstance && window.ProjectConfigCodeEditor) {
-                window.ProjectConfigCodeEditor.toggleSearch(state.previewEditorInstance);
-                refreshFileBrowserSearchButtonState();
+        // 用 pointerdown 而不是 click：工具栏可能在这两个事件之间重渲染，
+        // 按钮节点被替换后浏览器不再派发 click，表现为点了没反应、需要点多次。
+        // preventDefault 同时阻止按钮抢焦点，避免编辑器失焦触发重渲染。
+        searchBtn.addEventListener('pointerdown', function (e) {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            var inst = state.previewEditorInstance;
+            var CE = window.ProjectConfigCodeEditor;
+            if (!inst || !CE) return;
+            if (CE.isSearchOpen(inst)) {
+                CE.closeSearch(inst);
+            } else {
+                CE.openSearch(inst);
             }
+            refreshFileBrowserSearchButtonState();
         });
     }
     var saveBtn = document.getElementById('btnFilePreviewSave');

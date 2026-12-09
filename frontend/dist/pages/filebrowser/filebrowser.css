@@ -1928,9 +1928,13 @@ body.file-browser-diff-dragging {
 }
 
 .pc-editor-search-btn.active {
-    background: var(--accent);
-    color: #fff;
-    border-color: var(--accent);
+    /* 通过 oc-button 的变量改内部按钮配色，宿主 background 会被内部按钮覆盖 */
+    --oc-btn-bg: var(--accent);
+    --oc-btn-bg-hover: var(--accent-hover);
+    --oc-btn-fg: #fff;
+    --oc-btn-fg-hover: #fff;
+    --oc-btn-border: var(--accent);
+    --oc-btn-border-hover: var(--accent-hover);
 }
 
 .pc-code-editor .cm-panels,

@@ -628,6 +628,15 @@ func (a *App) OpenFileBrowserWindow(rootDir string, withGit bool) {
 		MinWidth:  720,
 		MinHeight: 480,
 		URL:       url,
+		// 独立窗口是单独的 WebView，主窗口的 F12 绑定管不到这里，单独补一份
+		KeyBindings: map[string]func(window application.Window){
+			"F12": func(w application.Window) {
+				w.OpenDevTools()
+			},
+			"ctrl+shift+i": func(w application.Window) {
+				w.OpenDevTools()
+			},
+		},
 	})
 	// 页面就绪后按「该窗口所在屏幕」的工作区调整尺寸并居中，避免小屏超出、大屏过小。
 	// 文件浏览器比主窗口需要更宽的内容区（文件树 + 预览），因此采用更高的宽高占比。
