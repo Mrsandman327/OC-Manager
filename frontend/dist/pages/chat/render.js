@@ -10,6 +10,7 @@
 // ============================================================
 
 import { store, currentDir } from '../../core/state.js';
+import { openMcpApp } from './mcp-app.js';
 import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, normalizeNewlines, extractPartText, isInternalUserMessage, normalizeMessageItem, setUpdateModelInfoHandler, modelDisplayLabel, resolveKnownValue, syncVariantSelect, makeMessageCursor } from '../../core/utils.js';
 // Markdown 清洗统一走 core/sanitize.js 的白名单实现（含 href 协议校验）
 import { sanitizeMarkedHtml } from '../../core/sanitize.js';
@@ -1948,9 +1949,11 @@ export function renderTool(part) {
     });
     // 供搜索结果导航调用：强制展开，不受当前 toggle 状态影响
     el.__ocSetExpanded = applyExpanded;
-
     el.appendChild(head);
     el.appendChild(body);
+
+    // MCP App：工具完成后，在卡片上挂「打开视图」入口
+    maybeAttachMcpAppEntry(el, part);
     return el;
 }
 
@@ -2389,4 +2392,151 @@ export function renderFallback(part) {
     pre.textContent = extractPartText(part) || safeText(part);
     el.appendChild(pre);
     return el;
+}
+
+
+// ============================================================
+// MCP App 入口
+// 规范里 ui 资源挂在工具定义的 _meta.ui.resourceUri；
+// opencode 透传到前端的字段位置待实测，这里按常见位置兜底。
+// ============================================================
+function findMcpAppResource(part) {
+    const st = (part && part.state) || {};
+    const meta = st.metadata || {};
+
+    // 1) opencode v2 实际字段：state.metadata.mcpApp
+    if (meta.mcpApp && meta.mcpApp.resourceUri) {
+        return { server: meta.mcpApp.server, resourceUri: meta.mcpApp.resourceUri };
+    }
+
+    // 2) Code Mode 包装：metadata.toolCalls[].metadata.mcpApp
+    const calls = meta.toolCalls;
+    if (Array.isArray(calls)) {
+        for (let i = 0; i < calls.length; i++) {
+            const app = calls[i] && calls[i].metadata && calls[i].metadata.mcpApp;
+            if (app && app.resourceUri) {
+                return { server: app.server, resourceUri: app.resourceUri };
+            }
+        }
+    }
+
+    // 3) 兼容其它可能的 ui 字段
+    const candidates = [
+        meta.ui,
+        meta.mcp && meta.mcp.ui,
+        st.ui,
+        part && part.ui
+    ];
+    for (let i = 0; i < candidates.length; i++) {
+        const ui = candidates[i];
+        if (ui && typeof ui === 'object' && ui.resourceUri) return ui;
+    }
+    return null;
+}
+
+// 从工具名推断 MCP server：形如 modelscope-hub_modelscope_open_app
+function inferMcpServer(part) {
+    const tool = String((part && part.tool) || '');
+    const idx = tool.indexOf('_');
+    return idx > 0 ? tool.slice(0, idx) : '';
+}
+
+/** 从工具 part 收集所有 App 视图引用。 */
+function collectMcpApps(part) {
+    const st = (part && part.state) || {};
+    const meta = st.metadata || {};
+    const out = [];
+
+    function push(app, input) {
+        if (!app || !app.resourceUri) return;
+        out.push({
+            server: app.server || inferMcpServer(part),
+            resourceUri: app.resourceUri,
+            content: app.content,
+            structuredContent: app.structuredContent,
+            meta: app.meta,
+            input: input || {}
+        });
+    }
+
+    // 1) opencode v2 实际字段
+    if (meta.mcpApp && meta.mcpApp.resourceUri) push(meta.mcpApp, st.input);
+
+    // 2) Code Mode 包装：一次 execute 可能带多个 App
+    if (Array.isArray(meta.toolCalls)) {
+        meta.toolCalls.forEach(function (call) {
+            const app = call && call.metadata && call.metadata.mcpApp;
+            if (app && app.resourceUri) push(app, call.input);
+        });
+    }
+
+    // 3) 兜底：其它可能的 ui 字段
+    if (!out.length) {
+        const ui = findMcpAppResource(part);
+        if (ui && ui.resourceUri) push(ui, st.input);
+    }
+    return out;
+}
+
+/**
+ * 在工具卡上挂「打开视图」入口。
+ * 只有工具已完成且带 ui 资源时才出现；一个 part 里有多个 App 就列多行。
+ */
+function maybeAttachMcpAppEntry(el, part) {
+    const st = (part && part.state) || {};
+    if (String(st.status || '') !== 'completed') return;
+
+    const apps = collectMcpApps(part);
+    if (!apps.length) return;
+
+    const partSid = part.sessionID || '';
+    const sid = partSid || store.activeSessionID || store.currentSessionId || '';
+    const dir = part.directory
+        || (store.sessionMap && store.sessionMap[partSid] && store.sessionMap[partSid].directory)
+        || currentDir()
+        || '';
+
+    /** 打开某个 App 视图。 */
+    function openApp(app) {
+        openMcpApp({
+            server: app.server,
+            uri: app.resourceUri,
+            sessionID: sid,
+            directory: dir,
+            title: app.server + ' · App',
+            input: app.input,
+            result: {
+                content: app.content || st.content || [],
+                structuredContent: app.structuredContent,
+                _meta: app.meta
+            }
+        }).catch(function () { /* 失败已由 openMcpApp 提示 */ });
+    }
+
+    const box = document.createElement('div');
+    box.className = 'mcp-app-entry';
+
+    apps.forEach(function (app) {
+        const row = document.createElement('div');
+        row.className = 'mcp-app-entry-row';
+
+        const name = document.createElement('span');
+        name.className = 'mcp-app-entry-name';
+        name.textContent = app.server + ' · App';
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mcp-app-open-btn';
+        btn.textContent = '打开视图';
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            openApp(app);
+        });
+
+        row.appendChild(name);
+        row.appendChild(btn);
+        box.appendChild(row);
+    });
+
+    el.appendChild(box);
 }

@@ -92,9 +92,10 @@ export function modalHtml(opts) {
         '</div>';
     }
 
-    if (opts.bodyHtml) {
+    // 只给了 bodyClass 也要建空内容区（如 iframe 容器），供调用方后续填充
+    if (opts.bodyHtml || opts.bodyClass) {
         const bodyCls = 'modal-body' + (opts.bodyClass ? ' ' + escapeAttr(opts.bodyClass) : '');
-        html += '<div class="' + bodyCls + '">' + opts.bodyHtml + '</div>';
+        html += '<div class="' + bodyCls + '">' + (opts.bodyHtml || '') + '</div>';
     }
     if (opts.footerHtml) html += '<div class="modal-footer">' + opts.footerHtml + '</div>';
 

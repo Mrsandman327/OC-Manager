@@ -1,0 +1,110 @@
+/* ============================================================
+   pages/chat/mcp-app.css
+   MCP App：工具卡上的「打开视图」入口 + 弹窗尺寸。
+   弹窗外壳统一用 components/modal（.modal / .modal-header / .modal-body），
+   这里只定义尺寸和 iframe 容器。
+   ============================================================ */
+
+/* ---------- 工具卡上的入口 ---------- */
+.mcp-app-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border);
+}
+
+.mcp-app-entry-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+}
+
+.mcp-app-entry-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mcp-app-open-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.mcp-app-open-btn:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-ghost);
+}
+
+/* ---------- 弹窗 ---------- */
+.mcp-app-modal {
+    width: min(960px, 90vw);
+    height: min(680px, 85vh);
+    max-height: 85vh;
+}
+
+/* 内容区完全交给 iframe：去掉默认内边距与滚动 */
+.mcp-app-modal .modal-body {
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+}
+
+.mcp-app-frame {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: transparent;
+}
+
+/* ---------- 标题栏右侧按钮组 ---------- */
+.mcp-app-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+/* 与 modal 关闭按钮同尺寸、同 hover 表现（变量名沿用 oc-button 约定） */
+.mcp-app-max-btn {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    --icon-bg-hover: rgba(0, 0, 0, 0.06);
+    --icon-color-hover: var(--text-primary);
+    /* 图标尺寸与描边：对齐关闭按钮的 14px 遮罩图标（视觉描边约 1.5px） */
+    --oc-btn-icon: 14px;
+    --oc-btn-icon-stroke: 2.5;
+}
+
+[data-theme="dark"] .mcp-app-max-btn {
+    --oc-btn-bg-hover: var(--bg-card-hover);
+    --icon-bg-hover: var(--bg-card-hover);
+}
+
+/* 最大化：铺满视口的 95% × 92% */
+.mcp-app-modal.is-maximized {
+    width: 95vw;
+    height: 92vh;
+    max-height: 92vh;
+}
