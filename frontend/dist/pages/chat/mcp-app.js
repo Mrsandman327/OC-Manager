@@ -53,7 +53,7 @@ function buildCsp(csp) {
         "default-src 'none'",
         ("script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: " + resource).trim(),
         ("style-src 'self' 'unsafe-inline' blob: data: " + resource).trim(),
-        ("img-src 'self' data: blob: " + resource).trim(),
+        ("img-src 'self' data: blob: https: http: " + resource).trim(),
         ("font-src 'self' data: blob: " + resource).trim(),
         ("media-src 'self' data: blob: " + resource).trim(),
         ("worker-src 'self' blob: " + resource).trim(),
