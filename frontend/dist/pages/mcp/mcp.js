@@ -304,7 +304,8 @@ function renderForm() {
         environment: {},
         disabled: false,
         codemode: undefined,
-        pool: undefined,
+        // 新建时默认勾选「连接复用」，保存时会显式写入 pool: true
+        pool: true,
         protocol: 'auto',
         timeout: {},
         oauth: undefined,
@@ -481,8 +482,8 @@ function collectForm() {
         disabled: !el.enabled.checked,
         // 勾选 Code Mode = 使用默认（不写该键）；取消 = 显式关闭
         codemode: el.codemode.checked ? undefined : false,
-        // 勾选 = 默认开启（不写该键）；取消 = 显式关闭
-        pool: el.pool.checked ? undefined : false,
+        // 直接取勾选状态，保存时显式写入 true/false
+        pool: !!el.pool.checked,
         protocol: el.protocol.value,
         timeout: timeout,
         oauth: oauth
@@ -566,10 +567,10 @@ async function saveServer() {
     };
     // 三态字段：仅在需要表达语义时传（默认值不写）
     if (data.codemode === false) payload.codemode = false;
-    // 共享连接默认开启：只有显式关闭时才写入 pool:false
-    if (data.pool === false) payload.pool = false;
-    // 协议版本默认 auto：只有显式选择了其他版本才写入 protocol
-    if (data.protocol && data.protocol !== 'auto') payload.protocol = data.protocol;
+    // 共享连接：界面值直接落盘，避免依赖不同 opencode 版本的默认值
+    payload.pool = data.pool === true;
+    // 协议版本：始终写入，auto 也显式落盘
+    payload.protocol = data.protocol || 'auto';
     if (data.type === 'remote' && data.oauth !== undefined) payload.oauth = data.oauth;
 
     setBusy(el.btnSave, true, '保存中…', '保存');
