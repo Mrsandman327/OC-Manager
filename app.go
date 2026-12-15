@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"oc-manager/config/commands"
 	"oc-manager/config/mcp"
@@ -25,6 +26,7 @@ import (
 	"oc-manager/service/knowledge"
 	"oc-manager/service/opencode"
 	"oc-manager/service/projectconfig"
+	"oc-manager/service/skillhub"
 	"oc-manager/service/storage"
 	"oc-manager/service/web"
 
@@ -93,11 +95,68 @@ func (a *App) ServiceShutdown() error {
 	return nil
 }
 
+// ========== 技能在线市场（技能市场 skill 市场） ==========
+
+// SearchSkillMarket 搜索在线技能市场。只读查询，不下载。
+func (a *App) SearchSkillMarket(search string, page, size int) (*skillhub.SearchResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return skillhub.NewClient().Search(ctx, search, page, size)
+}
+
+// GetSkillMarketDetail 获取技能详情与 SKILL.md 正文。
+func (a *App) GetSkillMarketDetail(id string) (*skillhub.SkillDetail, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := skillhub.NewClient()
+	d, err := client.Detail(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if content, cerr := client.SkillContent(ctx, id); cerr == nil {
+		d.Content = content
+	}
+	return d, nil
+}
+
+// InstallSkillMarket 下载技能到 agentdatas/data/skillhub 并自动启用（建符号链接）。
+func (a *App) InstallSkillMarket(id, revision string) (*skillhub.InstallResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := skillhub.Install(ctx, id, revision)
+	if err != nil {
+		return nil, err
+	}
+	// 自动启用：在全局技能目录建链接；失败不当作安装失败，把原因带回前端。
+	if err := a.sm.LinkSkill(res.Dir, res.Name); err != nil {
+		res.EnableError = err.Error()
+	}
+	// 把技能市场目录登记为来源目录，停用后技能仍可在管理页找到。
+	a.ensureSkillHubSourceDir()
+	return res, nil
+}
+
+// ensureSkillHubSourceDir 确保技能市场目录（agentdatas/data/skillhub）已加入技能来源目录。
+// 目录不存在或其中还没有技能时静默跳过；已存在时 AddSourceDir 会返回错误，忽略即可。
+func (a *App) ensureSkillHubSourceDir() {
+	root := skillhub.InstallRoot()
+	if root == "" {
+		return
+	}
+	if _, err := os.Stat(root); err != nil {
+		return
+	}
+	_, _ = skill.AddSourceDir(root, a.sm.SourceDir())
+}
+
 // ========== 技能管理 ==========
+
 
 // GetSkillConfig 返回技能管理页面需要的完整聚合数据（统一接口）。
 // 技能列表复用 getAggregatedSkills，来源目录仍单独读取用于返回给前端。
 func (a *App) GetSkillConfig() model.SkillConfigResult {
+	// 技能市场目录存在时，确保它已登记为来源目录，这样停用后仍能在列表里找到。
+	a.ensureSkillHubSourceDir()
 	dirs, _ := skill.ListSourceDirs()
 	skills := a.getAggregatedSkills()
 

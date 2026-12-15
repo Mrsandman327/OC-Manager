@@ -475,6 +475,7 @@
                         <button type="button" class="skill-filter-chip" data-skill-filter="conflict" role="tab" aria-selected="false">冲突<span class="skill-filter-n">0</span></button>
                     </section>
                     <div class="stats-spacer"></div>
+                    <oc-button variant="primary" size="sm" id="btnSkillMarket" title="从在线技能市场搜索并安装技能">在线市场</oc-button>
                     <oc-button variant="refresh" size="sm" id="btnRefresh" title="刷新技能列表"><span class="oc-fb-icon oc-fb-icon-refresh"></span>刷新</oc-button>
                 </section>
 
@@ -525,6 +526,23 @@
                 <main class="skill-list" id="skillList">
                     <div class="loading"><div class="spinner"></div><p>正在加载技能列表...</p></div>
                 </main>
+
+                <!-- 在线市场（方案 A：页内切换视图，替换上面的列表区域） -->
+                <div class="skill-market" id="skillMarketView" hidden>
+                    <div class="skill-market-head">
+                        <h2 class="skill-market-title">在线市场</h2>
+                        <oc-search class="skill-market-search" id="skillMarketSearch" placeholder="搜索技能，例如 skill-creator…"></oc-search>
+                        <oc-button variant="ghost" size="sm" id="btnSkillMarketClose">关闭市场</oc-button>
+                    </div>
+                    <div class="skill-market-body">
+                        <div class="skill-market-grid" id="skillMarketGrid"></div>
+                    </div>
+                    <div class="skill-market-pager">
+                        <oc-button variant="ghost" size="sm" id="btnSkillMarketPrev">上一页</oc-button>
+                        <span class="skill-market-page-info" id="skillMarketPageInfo"></span>
+                        <oc-button variant="ghost" size="sm" id="btnSkillMarketNext">下一页</oc-button>
+                    </div>
+                </div>
             </div>
 
             <!-- ===== View: 知识库 ===== -->

@@ -10,6 +10,8 @@ import { openDirBrowserModal } from '../filebrowser/dir.js';
 import { showConfirm, showPrompt } from '../../core/dialog.js';
 import { switchHtml } from '../../components/switch/switch.js';
 import { emptyHtml } from '../../components/empty/empty.js';
+import { sanitizeMarkedHtml } from '../../core/sanitize.js';
+import { createModal, openModal, closeModal } from '../../components/modal/modal.js';
 export let skills = [];
 // 当前状态筛选：all / enabled / disabled / conflict。与搜索关键词组合生效。
 var skillFilter = 'all';
@@ -190,6 +192,7 @@ export function bindSkillManagerEvents() {
         skillList.addEventListener('change', handleSkillToggleChange);
     }
     bindSkillConfigEvents();
+    bindSkillMarketEvents();
 }
 
 // 顶部配置区事件：状态行的「更改」展开/收起开关 + 两组 chip 的事件委托
@@ -595,5 +598,229 @@ export async function applySkillScheme(name) {
         applyingScheme = '';
         renderPlanChips();
         renderSkillConfigStatus();
+    }
+}
+
+// ========== 在线市场（在线技能市场） ==========
+var marketState = { search: "", page: 1, size: 24, total: 0, items: [], currentId: "", detail: null };
+
+function marketEl(id) { return document.getElementById(id); }
+
+function bindSkillMarketEvents() {
+    var openBtn = marketEl('btnSkillMarket');
+    if (openBtn && !openBtn.dataset.bound) {
+        openBtn.dataset.bound = 'true';
+        openBtn.addEventListener('click', openSkillMarket);
+        var closeBtn = marketEl('btnSkillMarketClose');
+        if (closeBtn) closeBtn.addEventListener('click', closeSkillMarket);
+        var searchInput = marketEl('skillMarketSearch');
+        if (searchInput) {
+            // oc-search 会把内部 input 事件转发到宿主元素
+            var searchTimer = 0;
+            searchInput.addEventListener('input', function () {
+                var v = (this.value || '').trim();
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(function () {
+                    marketState.search = v;
+                    loadSkillMarket(1);
+                }, 300);
+            });
+        }
+        var prev = marketEl('btnSkillMarketPrev');
+        if (prev) prev.addEventListener('click', function () { if (marketState.page > 1) loadSkillMarket(marketState.page - 1); });
+        var next = marketEl('btnSkillMarketNext');
+        if (next) next.addEventListener('click', function () { loadSkillMarket(marketState.page + 1); });
+
+        var grid = marketEl('skillMarketGrid');
+        if (grid) grid.addEventListener('click', function (e) {
+            var btn = e.target && e.target.closest ? e.target.closest('[data-market-action]') : null;
+            if (!btn) return;
+            var card = btn.closest('[data-market-id]');
+            if (!card) return;
+            var id = card.dataset.marketId;
+            if (btn.dataset.marketAction === 'detail') openSkillMarketDetail(id);
+            if (btn.dataset.marketAction === 'install') installSkillMarket(id, btn);
+        });
+
+    }
+}
+
+var marketModal = null;
+
+// ensureMarketModal 用统一弹窗组件（components/modal）创建技能详情弹窗。
+function ensureMarketModal() {
+    if (marketModal && document.body.contains(marketModal)) return marketModal;
+    marketModal = createModal({
+        id: 'skillMarketModal',
+        title: '技能详情',
+        modalClass: 'skill-market-detail-modal',
+        bodyClass: 'skill-market-detail-body',
+        footerHtml: '<span class="skill-market-modal-status" id="skillMarketModalStatus"></span>' +
+            '<oc-button variant="ghost" size="sm" id="btnSkillMarketModalClose">关闭</oc-button>' +
+            '<oc-button variant="primary" size="sm" id="btnSkillMarketModalInstall">安装</oc-button>'
+    });
+    var closeBtn = marketModal.querySelector('#btnSkillMarketModalClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeSkillMarketDetail);
+    var installBtn = marketModal.querySelector('#btnSkillMarketModalInstall');
+    if (installBtn) installBtn.addEventListener('click', function () {
+        installSkillMarket(this.dataset.id || marketState.currentId, this);
+    });
+    // 关闭后清空正文，避免下次打开闪现旧内容
+    marketModal.addEventListener('modal:close', function () {
+        var bodyEl = marketModal.querySelector('.modal-body');
+        if (bodyEl) bodyEl.innerHTML = '';
+    });
+    return marketModal;
+}
+
+function openSkillMarket() {
+    var view = marketEl('view-skills');
+    if (!view) return;
+    view.classList.add('market-open');
+    marketEl('skillMarketView').hidden = false;
+    if (!marketState.items.length) loadSkillMarket(1);
+}
+
+function closeSkillMarket() {
+    var view = marketEl('view-skills');
+    if (view) view.classList.remove('market-open');
+    var m = marketEl('skillMarketView');
+    if (m) m.hidden = true;
+}
+
+async function loadSkillMarket(page) {
+    marketState.page = page || 1;
+    var grid = marketEl('skillMarketGrid');
+    grid.innerHTML = '<div class="skill-market-empty">正在加载…</div>';
+    try {
+        var r = await api.SearchSkillMarket(marketState.search, marketState.page, marketState.size);
+        marketState.items = (r && r.items) || [];
+        marketState.total = (r && r.total) || 0;
+        marketState.page = (r && r.page_number) || marketState.page;
+        marketState.size = (r && r.page_size) || marketState.size;
+        renderSkillMarket();
+    } catch (err) {
+        grid.innerHTML = '<div class="skill-market-empty">加载失败：' + escapeHtml((err && err.message) || String(err)) + '</div>';
+    }
+}
+
+function renderSkillMarket() {
+    var grid = marketEl('skillMarketGrid');
+    if (!marketState.items.length) {
+        grid.innerHTML = '<div class="skill-market-empty">没有找到匹配的技能</div>';
+    } else {
+        grid.innerHTML = marketState.items.map(function (s) {
+            return '<div class="skill-market-card" data-market-id="' + escapeHtml(s.id) + '">' +
+                '<div class="skill-market-card-head">' +
+                '<div class="skill-market-logo">' + escapeHtml((s.name || '?').slice(0, 1).toUpperCase()) + '</div>' +
+                '<div style="min-width:0">' +
+                '<div class="skill-market-name">' + escapeHtml(s.name || s.id) + '</div>' +
+                '<div class="skill-market-sub">' + escapeHtml('@' + (s.developer || '') + ' · ' + (s.category || '')) + '</div>' +
+                '</div></div>' +
+                '<div class="skill-market-desc">' + escapeHtml(s.description || '') + '</div>' +
+                '<div class="skill-market-foot">' +
+                '<span class="skill-market-stat">↓ ' + (s.download_count || 0).toLocaleString() + ' 次下载</span>' +
+                (s.installed ? '<span class="skill-market-badge">已安装</span>' : '') +
+                '<oc-button variant="ghost" size="sm" data-market-action="detail">详情</oc-button>' +
+                (s.installed ? '' : '<oc-button variant="primary" size="sm" data-market-action="install">安装</oc-button>') +
+                '</div></div>';
+        }).join('');
+    }
+    var totalPages = Math.max(1, Math.ceil(marketState.total / marketState.size));
+    var info = marketEl('skillMarketPageInfo');
+    if (info) info.textContent = '第 ' + marketState.page + ' / ' + totalPages + ' 页（共 ' + marketState.total + ' 个技能）';
+    var prev = marketEl('btnSkillMarketPrev');
+    if (prev) prev.disabled = marketState.page <= 1;
+    var next = marketEl('btnSkillMarketNext');
+    if (next) next.disabled = marketState.page >= totalPages;
+}
+
+async function openSkillMarketDetail(id) {
+    marketState.currentId = id;
+    var modal = ensureMarketModal();
+    var titleEl = modal.querySelector('.modal-header h3');
+    if (titleEl) titleEl.textContent = '技能详情';
+    var bodyEl = modal.querySelector('.modal-body');
+    if (bodyEl) bodyEl.innerHTML = '<div class="skill-market-empty">正在加载…</div>';
+    var statusEl = modal.querySelector('#skillMarketModalStatus');
+    if (statusEl) statusEl.textContent = '';
+    openModal(modal);
+    try {
+        var d = await api.GetSkillMarketDetail(id);
+        marketState.detail = d;
+        renderSkillMarketDetail();
+    } catch (err) {
+        if (bodyEl) bodyEl.innerHTML = '<div class="skill-market-empty">加载详情失败：' + escapeHtml((err && err.message) || String(err)) + '</div>';
+    }
+}
+
+function renderSkillMarketDetail() {
+    var d = marketState.detail;
+    if (!d) return;
+    var modal = ensureMarketModal();
+    var titleEl = modal.querySelector('.modal-header h3');
+    if (titleEl) titleEl.textContent = d.name || d.id;
+    var html = '';
+    html += '<div class="skill-market-modal-desc">' + escapeHtml(d.description || '') + '</div>';
+    html += '<div class="skill-market-modal-meta">' +
+        '<span>' + escapeHtml(d.id) + '</span>' +
+        '<span>分类：' + escapeHtml(d.category || '-') + '</span>' +
+        '<span>许可证：' + escapeHtml(d.license || '未标注') + '</span>' +
+        '<span>下载：' + (d.download_count || 0).toLocaleString() + '</span>' +
+        (d.source_url ? '<span>来源：' + escapeHtml(d.source_url) + '</span>' : '') +
+        '</div>';
+    // SKILL.md 用全局 marked 渲染，再经白名单清洗（与知识库/文件预览同一套逻辑）
+    var mdHtml = '';
+    if (d.content) {
+        if (typeof marked !== 'undefined') {
+            mdHtml = sanitizeMarkedHtml(marked.parse(d.content, { breaks: true }));
+        } else {
+            mdHtml = '<pre>' + escapeHtml(d.content) + '</pre>';
+        }
+    }
+    html += '<div class="skill-market-modal-md oc-text">' + (mdHtml || '（未获取到 SKILL.md 正文）') + '</div>';
+    var bodyEl = modal.querySelector('.modal-body');
+    if (bodyEl) bodyEl.innerHTML = html;
+    var statusEl = modal.querySelector('#skillMarketModalStatus');
+    if (statusEl) statusEl.textContent = d.installed ? ('已安装：' + (d.install_dir || '')) : '';
+    var btn = modal.querySelector('#btnSkillMarketModalInstall');
+    if (btn) {
+        btn.style.display = d.installed ? 'none' : '';
+        btn.dataset.id = d.id;
+    }
+}
+
+function closeSkillMarketDetail() {
+    if (marketModal) closeModal(marketModal);
+}
+
+async function installSkillMarket(id, btn) {
+    if (!id) return;
+    if (btn) btn.disabled = true;
+    var statusEl = marketModal ? marketModal.querySelector('#skillMarketModalStatus') : null;
+    if (statusEl) statusEl.textContent = '正在下载并安装…';
+    try {
+        var res = await api.InstallSkillMarket(id, 'master');
+        if (res && res.enable_error) {
+            showToast('已安装，但自动启用失败：' + res.enable_error, 'warn');
+        } else {
+            showToast('已安装并启用：' + ((res && res.name) || id), 'success');
+        }
+        marketState.items = marketState.items.map(function (s) {
+            return s.id === id ? Object.assign({}, s, { installed: true }) : s;
+        });
+        renderSkillMarket();
+        // 弹窗还开着就刷新详情（显示已安装）
+        if (marketModal && marketModal.style.display === 'flex') {
+            await openSkillMarketDetail(id);
+        }
+        // 刷新管理页的技能列表（存储守卫需要先复位）
+        store.skillsLoaded = false;
+        loadSkillsData();
+    } catch (err) {
+        showToast('安装失败：' + ((err && err.message) || String(err)), 'error');
+        if (statusEl) statusEl.textContent = '';
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
