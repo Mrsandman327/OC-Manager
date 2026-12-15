@@ -625,16 +625,17 @@ input.toolbar-input {
 #view-skills.market-open .skill-cfg-inline,
 #view-skills.market-open .skill-list { display: none; }
 #view-skills.market-open { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.skill-market { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px; flex: 1; min-height: 0; overflow: hidden; }
+.skill-market { display: flex; flex-direction: column; gap: 12px; padding: 16px 0 12px; flex: 1; min-height: 0; overflow: hidden; }
 .skill-market[hidden] { display: none; }
 /* 搜索行固定在上方，不随列表滚动 */
-.skill-market-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.skill-market-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 24px; }
 .skill-market-title { margin: 0; font-size: 15px; color: var(--text-primary); }
 .skill-market-search { flex: 1; min-width: 220px; }
 /* 中间的卡片列表独立滚动 */
-.skill-market-body { flex: 1; min-height: 0; overflow: auto; }
-/* 与本地技能卡片网格（omo.css .skill-card 所在网格）完全一致：最小 380px 自适应列数 */
-.skill-market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 12px; }
+/* 与本地技能列表同口径：滚动容器留出 padding（8px 24px）+ gap 16px，
+   给阴影和 hover 上浮 -3px 留空间，避免首行被裁边、侧边阴影连成线 */
+.skill-market-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 24px; }
+.skill-market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 16px; align-content: start; grid-auto-rows: max-content; }
 /* 与本地技能卡片（.skill-card）同一套阴影与悬浮抬升动效 */
 .skill-market-card {
     display: flex;
@@ -667,7 +668,7 @@ input.toolbar-input {
 .skill-market-stat { color: var(--text-tertiary); font-size: 11px; margin-right: auto; }
 .skill-market-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; background: rgba(15, 123, 108, 0.12); color: #0f7b6c; }
 /* 分页固定在底部 */
-.skill-market-pager { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.skill-market-pager { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 8px; margin: 0 24px; border-top: 1px solid var(--border); }
 .skill-market-page-info { color: var(--text-secondary); font-size: 12px; }
 .skill-market-empty { padding: 40px 10px; text-align: center; color: var(--text-tertiary); grid-column: 1 / -1; }
 
