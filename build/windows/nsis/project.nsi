@@ -38,7 +38,7 @@ Unicode true
 !define INFO_PROJECTNAME    "oc-manager"
 !define INFO_COMPANYNAME    "Linsn"
 !define INFO_PRODUCTNAME    "OC Manager"
-!define INFO_PRODUCTVERSION "2.0.4"
+!define INFO_PRODUCTVERSION "2.1.4"
 !define INFO_COPYRIGHT      "(c) 2026, Linsn"
 !define PRODUCT_EXECUTABLE  "oc-manager.exe"
 !define UNINST_KEY_NAME     "LinsnOCManager"
