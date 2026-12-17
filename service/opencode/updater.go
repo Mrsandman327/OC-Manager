@@ -346,7 +346,9 @@ func setDownloadProgress(downloaded, total int64) {
 // 也不探测系统代理）。与 v1 口径一致——代理仅用于「下载更新」
 // （见 newUpdateHTTPClient 与 internal/sysproxy）。
 func CheckLatestVersion(currentVersion string) model.VersionCheckResult {
-	result := model.VersionCheckResult{CurrentVersion: currentVersion, IsLatest: true}
+	// 默认 IsLatest=false：只有拿到最新版本并比较成功后才由下方逻辑设置 true，
+	// 任何错误分支返回的都是「非最新」+ error，避免前端把失败误显示成「已是最新版本」。
+	result := model.VersionCheckResult{CurrentVersion: currentVersion, IsLatest: false}
 
 	current := normalizeVersion(currentVersion)
 	if current == "" {

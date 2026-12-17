@@ -829,12 +829,15 @@ export async function checkOpenCodeVersion(version) {
     try {
         var result = await api.CheckOpenCodeVersion(version || '');
         setCheckBtnState('检测更新', false);
-        if (result.isLatest) {
+        // 先看 error：请求失败/解析失败时不能落进「已是最新版本」
+        if (result.error) {
+            showToast(result.error, 'error');
+        } else if (result.isLatest) {
             showToast('已是最新版本', 'success');
         } else if (result.latestVersion) {
             renderUpdateBanner('found', { version: result.latestVersion });
         } else {
-            showToast(result.error || '版本检测失败', 'error');
+            showToast('版本检测失败', 'error');
         }
     } catch (e) {
         setCheckBtnState('检测更新', false);
