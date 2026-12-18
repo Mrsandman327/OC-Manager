@@ -34,7 +34,8 @@ const FIXED_COMMANDS = [
 /**
  * 按 skill 的 path 判定来源，供命令面板打来源标签。GET /api/skill 不返回
  * 显式的来源字段，但 path 的形态足以区分三类：
- *  - 以 skill:// 开头：随 opencode 二进制分发的官方 skill（如 opencode、report、Browser）
+ *  - 以 skill:// 开头：还要细分——首段带冒号（如 skill://context7:context7-mcp/SKILL.md）
+ *    是 MCP server 暴露的技能；否则是随 opencode 二进制分发的官方 skill
  *  - 路径含 node_modules：插件自带的 skill（不显示具体包名，只标「插件技能」）
  *  - 其余：用户自己放在 skills 目录下的 skill
  * @param {string} path skill 的 SKILL.md 路径
@@ -43,7 +44,12 @@ const FIXED_COMMANDS = [
 function describeSkillSource(path) {
     const p = String(path || '');
     // 用「官方」而不是「内置」：固定命令的标签已经叫「内置」，避免两者混淆。
-    if (p.indexOf('skill://') === 0) return '官方技能';
+    if (p.indexOf('skill://') === 0) {
+        // skill://<首段>/...：首段带冒号的是 <server>:<skill> 形式的 MCP 技能
+        const head = p.slice('skill://'.length).split('/')[0] || '';
+        if (head.indexOf(':') >= 0) return 'MCP 技能';
+        return '官方技能';
+    }
     if (p.indexOf('node_modules') >= 0) return '插件技能';
     return '用户技能';
 }
