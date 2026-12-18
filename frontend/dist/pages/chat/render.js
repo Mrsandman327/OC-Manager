@@ -11,6 +11,8 @@
 
 import { store, currentDir } from '../../core/state.js';
 import { openMcpApp } from './mcp-app.js';
+// 工具图片预览弹窗复用统一弹窗外壳（components/modal）
+import { createModal, openModal } from '../../components/modal/modal.js';
 import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, normalizeNewlines, extractPartText, isInternalUserMessage, normalizeMessageItem, setUpdateModelInfoHandler, modelDisplayLabel, resolveKnownValue, syncVariantSelect, makeMessageCursor } from '../../core/utils.js';
 // Markdown 清洗统一走 core/sanitize.js 的白名单实现（含 href 协议校验）
 import { sanitizeMarkedHtml } from '../../core/sanitize.js';
@@ -1963,9 +1965,46 @@ export function renderTool(part) {
     return el;
 }
 
+/** 工具图片预览弹窗（单例）：用工具结果内联的 base64 data URL 直接显示大图。
+ *  不复用文件浏览器——同路径的临时文件可能已被覆盖/删除，磁盘上的文件与缩略图当时那份不一致。 */
+let toolImagePreviewModal = null;
+
+/**
+ * 打开/复用工具图片预览弹窗。
+ * @param {string} uri 必须是 data:image/ 开头的 data URL（其它协议不接受）
+ * @param {string} [name] 文件名，用于标题
+ * @returns {boolean} 是否成功打开
+ */
+function openImagePreviewModal(uri, name) {
+    if (!/^data:image\//i.test(String(uri || ''))) return false;
+    if (!toolImagePreviewModal) {
+        toolImagePreviewModal = createModal({
+            id: 'ocToolImagePreviewModal',
+            title: '图片预览',
+            bodyHtml: '<img class="oc-image-preview-img" alt="">',
+            modalClass: 'oc-image-preview-modal',
+        });
+        // 关闭时释放 data URL 引用，避免大图常驻内存
+        toolImagePreviewModal.addEventListener('modal:close', () => {
+            const img = toolImagePreviewModal.querySelector('.oc-image-preview-img');
+            if (img) img.removeAttribute('src');
+        });
+    }
+    const label = name ? basename(name) : '';
+    const titleEl = toolImagePreviewModal.querySelector('.modal-header h3');
+    if (titleEl) titleEl.textContent = label || '图片预览';
+    const img = toolImagePreviewModal.querySelector('.oc-image-preview-img');
+    if (img) {
+        img.alt = label || '图片';
+        img.src = uri;
+    }
+    openModal(toolImagePreviewModal);
+    return true;
+}
+
 /**
  * 工具卡的文件区：渲染 v2 工具输出 content 里的 file 块（v2compat 写入 state.files）。
- * - 图片：用 file.uri（通常是 data URL）直接画缩略图，不读磁盘；点击交给文件浏览器定位预览
+ * - 图片：用 file.uri（通常是 data URL）直接画缩略图，不读磁盘；点击用内联 base64 打开预览弹窗
  * - 其它：显示文件条目按钮，点击同样交给 openLocalPath，由文件浏览器决定能否预览
  * @param {object} part 工具 part
  * @returns {HTMLElement|null} 没有可展示文件时返回 null
@@ -1998,8 +2037,17 @@ function buildToolFiles(part) {
             img.className = 'oc-tool-file-thumb';
             img.src = uri;
             img.alt = label || '图片';
-            img.title = name ? (name + '（点击在文件浏览器中打开）') : '图片';
-            img.addEventListener('click', openInBrowser);
+            img.title = name ? (name + '（点击查看大图）') : '点击查看大图';
+            img.addEventListener('click', (ev) => {
+                // 阻止冒泡：避免触发工具卡头部/消息操作区的折叠切换
+                ev.preventDefault();
+                ev.stopPropagation();
+                // 优先用工具结果内联的 data URL 放大查看：同路径的临时文件可能被覆盖，
+                // 磁盘当前文件与缩略图当时那份可能不是一张图，所以不走文件浏览器。
+                if (/^data:image\//i.test(uri) && openImagePreviewModal(uri, name)) return;
+                // 非 data:image（file:、media: 等）无法内联渲染，退回文件浏览器兜底
+                openInBrowser(ev);
+            });
             img.addEventListener('error', () => {
                 img.classList.add('is-broken');
                 img.title = name ? ('无法预览图片：' + name) : '无法预览图片';
