@@ -2912,6 +2912,45 @@ oc-context-menu::part(icon-import) {
 .oc-tool-status.skipped::before { background: var(--text-muted); }
 .oc-tool-duration { font-size: 11px; font-weight: 400; color: var(--text-muted); flex-shrink: 0; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .oc-tool-body { border-top: 1px solid var(--border); overflow: hidden; }
+/* 工具卡文件区：v2 工具输出里的图片/文件块（render.js buildToolFiles 生成） */
+.oc-tool-files {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+}
+/* 图片缩略图：高度受限、宽度按原图比例（不裁切）；点击在文件浏览器中打开预览 */
+.oc-tool-file-thumb {
+    display: block;
+    max-width: 100%;
+    max-height: 160px;
+    width: auto;
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    object-fit: contain;
+    cursor: pointer;
+}
+.oc-tool-file-thumb.is-broken { display: none; }
+/* 非图片文件条目 */
+.oc-tool-file-item {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 12px;
+    color: inherit;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    text-align: left;
+}
+.oc-tool-file-item:hover { background: var(--bg-card-hover); }
 .oc-tool-io { padding: 6px 10px; overflow: hidden; }
 .oc-tool-io + .oc-tool-io { border-top: 1px solid var(--border); }
 .oc-tool-io-label {

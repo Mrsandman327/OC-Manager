@@ -219,6 +219,27 @@ function toolOutput(content) {
         .join('\n');
 }
 
+/** 提取 v2 工具输出 content 里的文件块（type:'file'）。
+ *  v1 的 output 只有字符串，file 块的 uri（图片通常是 data:image/...;base64）/mime/name
+ *  在这里单独保留，交给渲染层显示缩略图或文件条目；缺少 uri 的块丢弃。 */
+function toolFiles(content) {
+    if (!Array.isArray(content)) return [];
+    const files = [];
+    for (const block of content) {
+        if (!block || typeof block !== 'object' || block.type !== 'file') continue;
+        const uri = typeof block.uri === 'string' ? block.uri : '';
+        if (!uri) continue;
+        const mime = typeof block.mime === 'string' ? block.mime
+            : (typeof block.mimeType === 'string' ? block.mimeType : '');
+        files.push({
+            uri,
+            mime,
+            name: typeof block.name === 'string' ? block.name : '',
+        });
+    }
+    return files;
+}
+
 /** v2 的分段时间戳 {created, ran?, completed?} → v1 的 {start, end?}。
  *  v1 渲染层读 state.time.start / state.time.end（render.js 的 buildDurationHtml、
  *  sidepanel.js 的子任务时长统计），而 v2 的字段名完全不同，直接透传会全部读空。
@@ -302,6 +323,10 @@ function contentToPart(content, sessionID, messageID, counters) {
                 error: errorText(st.error),
                 metadata: st.metadata,
             };
+            // 工具输出里的文件块（图片等）：file 块单独保留，供渲染层画缩略图/文件条目；
+            // 没有文件块时不写入该字段，避免无文件工具多带属性。
+            const files = toolFiles(st.content);
+            if (files.length) state.files = files;
             // 工具标题（若服务端提供）：文件类工具渲染时会优先用 input 里的绝对路径，
             // 这里保留 title 作为兜底，避免卡片只显示工具名。
             if (st.title) state.title = st.title;
@@ -892,23 +917,25 @@ export function adaptEvent(event) {
         case 'session.tool.success': {
             const msgID = data.assistantMessageID;
             if (!msgID || !data.id) return [];
+            const rawContent = data.content || data.output;
+            const state = { status: 'completed', output: toolOutput(rawContent), metadata: data.metadata, time: { end: event.created } };
+            // 实时事件同样保留文件块：不用等历史刷新，工具卡立即显示图片缩略图
+            const files = toolFiles(rawContent);
+            if (files.length) state.files = files;
             return [{
                 type: 'message.part.updated',
-                part: {
-                    id: toolPartId(data.id), messageID: msgID, sessionID, type: 'tool',
-                    state: { status: 'completed', output: toolOutput(data.content || data.output), metadata: data.metadata, time: { end: event.created } },
-                },
+                part: { id: toolPartId(data.id), messageID: msgID, sessionID, type: 'tool', state },
             }];
         }
         case 'session.tool.failed': {
             const msgID = data.assistantMessageID;
             if (!msgID || !data.id) return [];
+            const state = { status: 'error', error: errorText(data.error), output: toolOutput(data.content), metadata: data.metadata, time: { end: event.created } };
+            const files = toolFiles(data.content);
+            if (files.length) state.files = files;
             return [{
                 type: 'message.part.updated',
-                part: {
-                    id: toolPartId(data.id), messageID: msgID, sessionID, type: 'tool',
-                    state: { status: 'error', error: errorText(data.error), output: toolOutput(data.content), metadata: data.metadata, time: { end: event.created } },
-                },
+                part: { id: toolPartId(data.id), messageID: msgID, sessionID, type: 'tool', state },
             }];
         }
 

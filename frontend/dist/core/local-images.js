@@ -7,7 +7,8 @@
 //
 // 支持：
 //   - Windows 盘符路径：C:\dir\a.png / C:/dir/a.png
-//   - file:///C:/dir/a.png
+//   - POSIX 绝对路径：/home/user/a.png（常见本地根前缀）
+//   - file:/// URI（Windows 与 POSIX 均可）
 //   - 相对路径：images/a.png（相对当前会话目录 baseDir）
 // 跳过：
 //   - http(s):、data:、blob:、// 协议相对、/ 站点绝对路径
@@ -23,6 +24,10 @@ const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i;
 const dataUrlCache = new Map();
 const CACHE_LIMIT = 50;
 
+// POSIX 常见本地根目录前缀：/ 开头只有落在这些前缀下才当作本地绝对路径，
+// 其它 / 开头（如 /assets/a.png）仍按站点绝对路径跳过，避免把站内图片当本地文件读。
+const POSIX_LOCAL_ROOT_RE = /^\/(?:home|root|tmp|var|opt|usr|mnt|media|etc|srv|Users|Volumes|private)(?:\/|$)/;
+
 /** 判断 src 是否是需要本地读取的图片路径 */
 function isLocalImageRef(src) {
     if (!src) return false;
@@ -33,31 +38,43 @@ function isLocalImageRef(src) {
     if (/^[a-zA-Z]:[\\/]/.test(src)) return true;
     // file:// 协议
     if (/^file:\/\//i.test(src)) return true;
-    // 站点绝对路径（如 /assets/a.png）不当作本地文件
+    // POSIX 本地绝对路径（/home/...、/tmp/... 等常见根）：Linux 下本地图片走这里
+    if (POSIX_LOCAL_ROOT_RE.test(src)) return true;
+    // 其余 / 开头的站点绝对路径（如 /assets/a.png）不当作本地文件
     if (src.startsWith('/')) return false;
     // 其余按相对路径处理
     return true;
 }
 
-/** 把本地路径拆成 filebrowser 需要的 rootDir + /relPath */
+/** 把本地路径拆成 filebrowser 需要的 rootDir + /relPath（relPath 固定 / 分隔，兼容 Windows 与 POSIX） */
 function toPathParts(src, baseDir) {
     let p = src;
     if (/^file:\/\//i.test(p)) {
-        p = p.replace(/^file:\/\//i, '');
+        p = p.replace(/^file:\/\/?/i, '');
         try { p = decodeURIComponent(p); } catch (_) { /* 保持原样 */ }
-        // file:///C:/... → /C:/... → C:/...
+        // file:///C:/... → /C:/... → C:/...（Windows 盘符前的 / 去掉；POSIX 的 /home 保留）
         if (/^\/[a-zA-Z]:/.test(p)) p = p.slice(1);
     }
-    // 统一成 Windows 分隔符，便于拆目录
-    p = p.replace(/\//g, '\\');
-    if (/^[a-zA-Z]:\\/.test(p)) {
-        const idx = p.lastIndexOf('\\');
+    // Windows 盘符绝对路径（C:\dir\a.png / C:/dir/a.png）
+    if (/^[a-zA-Z]:[\\/]/.test(p)) {
+        const win = p.replace(/\//g, '\\');
+        const idx = win.lastIndexOf('\\');
         if (idx <= 2) return null; // 只有盘符，没有文件名（保持旧行为：不读取盘符根下的文件）
         // 目录 / 文件名切分统一走 core/path.js，避免各处重复实现
-        return { rootDir: dirname(p), relPath: '/' + basename(p) };
+        return { rootDir: dirname(win), relPath: '/' + basename(win) };
+    }
+    // POSIX 绝对路径（/home/user/a.png）
+    if (p.startsWith('/')) {
+        const posix = p.replace(/\\/g, '/');
+        const idx = posix.lastIndexOf('/');
+        if (idx <= 0) return null; // 只有根或一级路径，不当作本地文件读取
+        return { rootDir: dirname(posix), relPath: '/' + basename(posix) };
     }
     if (!baseDir) return null;
-    return { rootDir: baseDir, relPath: '/' + p.replace(/^\\+/, '') };
+    // 相对路径：按 baseDir 拼接；relPath 各段统一用 / 连接（后端 filepath.FromSlash 适配平台）
+    const rel = p.replace(/^[\\/]+/, '').split(/[\\/]/).filter(Boolean).join('/');
+    if (!rel) return null;
+    return { rootDir: baseDir, relPath: '/' + rel };
 }
 
 function remember(src, dataUrl) {

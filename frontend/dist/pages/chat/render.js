@@ -16,7 +16,9 @@ import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, nor
 import { sanitizeMarkedHtml } from '../../core/sanitize.js';
 // 本地图片：把 Markdown 里的 C:\... / file:// / 相对路径替换为 data URL
 import { hydrateLocalImages } from '../../core/local-images.js';
-import { enhanceLocalPaths } from './local-path.js';
+import { enhanceLocalPaths, openLocalPath } from './local-path.js';
+// 路径工具：dirname/basename 同时支持 \ 与 /，跨平台取文件名用
+import { basename } from '../../core/path.js';
 // 时间/数字格式化统一走 core/format.js
 import { formatToolDuration, formatCompactNumber, formatDateTime } from '../../core/format.js';
 // Code Mode 的 execute 脚本：轻量语法高亮（无第三方依赖）
@@ -1950,11 +1952,71 @@ export function renderTool(part) {
     // 供搜索结果导航调用：强制展开，不受当前 toggle 状态影响
     el.__ocSetExpanded = applyExpanded;
     el.appendChild(head);
+    // 工具输出里的图片/文件块（v2 的 state.files）：放在标题与正文之间，
+    // 折叠时也显示，用户不用展开工具卡就能看到图片缩略图。
+    const filesEl = buildToolFiles(part);
+    if (filesEl) el.appendChild(filesEl);
     el.appendChild(body);
 
     // MCP App：工具完成后，在卡片上挂「打开视图」入口
     maybeAttachMcpAppEntry(el, part);
     return el;
+}
+
+/**
+ * 工具卡的文件区：渲染 v2 工具输出 content 里的 file 块（v2compat 写入 state.files）。
+ * - 图片：用 file.uri（通常是 data URL）直接画缩略图，不读磁盘；点击交给文件浏览器定位预览
+ * - 其它：显示文件条目按钮，点击同样交给 openLocalPath，由文件浏览器决定能否预览
+ * @param {object} part 工具 part
+ * @returns {HTMLElement|null} 没有可展示文件时返回 null
+ */
+function buildToolFiles(part) {
+    const state = (part && part.state) || {};
+    const files = Array.isArray(state.files) ? state.files : [];
+    if (!files.length) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'oc-tool-files';
+    files.forEach((file) => {
+        if (!file || typeof file !== 'object') return;
+        const uri = typeof file.uri === 'string' ? file.uri : '';
+        if (!uri) return;
+        const name = typeof file.name === 'string' ? file.name : '';
+        const mime = String(file.mime || '').toLowerCase();
+        const label = name ? basename(name) : '';
+        const openInBrowser = (ev) => {
+            // 阻止冒泡：避免触发工具卡头部/消息操作区的折叠切换
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!name) {
+                showToast('该文件缺少本地路径，无法在文件浏览器中打开', 'warning');
+                return;
+            }
+            openLocalPath(name);
+        };
+        if (mime.indexOf('image/') === 0) {
+            const img = document.createElement('img');
+            img.className = 'oc-tool-file-thumb';
+            img.src = uri;
+            img.alt = label || '图片';
+            img.title = name ? (name + '（点击在文件浏览器中打开）') : '图片';
+            img.addEventListener('click', openInBrowser);
+            img.addEventListener('error', () => {
+                img.classList.add('is-broken');
+                img.title = name ? ('无法预览图片：' + name) : '无法预览图片';
+            });
+            wrap.appendChild(img);
+        } else {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'oc-tool-file-item';
+            btn.title = name || '点击在文件浏览器中打开';
+            btn.innerHTML = iconSvg('i-paperclip', INLINE_ICON_STYLE)
+                + '<span>' + escapeHtml(label || name || '文件') + '</span>';
+            btn.addEventListener('click', openInBrowser);
+            wrap.appendChild(btn);
+        }
+    });
+    return wrap.children.length ? wrap : null;
 }
 
 // ── edit 工具左右对比渲染 ──
