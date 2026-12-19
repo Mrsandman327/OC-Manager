@@ -479,7 +479,10 @@ export function buildMessageNode(item, sessionID) {
         var totalTok2 = inTok2 + outTok2 + (Number(tk2.reasoning) || 0);
         if (totalTok2 > 0) {
             usageText = '输入:' + formatCompactNumber(inTok2)
-                + (cacheRead > 0 ? '(缓存 ' + formatCompactNumber(cacheRead) + ')' : '')
+                + (cacheRead > 0
+                    ? '(缓存 ' + formatCompactNumber(cacheRead)
+                        + ' 命中 ' + (inTok2 > 0 ? ((cacheRead / inTok2) * 100).toFixed(2) : '0.00') + '%)'
+                    : '')
                 + ' 输出:' + formatCompactNumber(outTok2)
                 + ' 统计:' + formatCompactNumber(totalTok2) + ' tokens';
         }
