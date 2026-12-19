@@ -138,6 +138,8 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 			return model.WebResult{Error: "OpenCode 服务已启动；修改地址或端口前请先停止服务"}
 		}
 		health, version, _ := getOpenCodeHealthWithAuth(h, p, pwd)
+		// 已连接分支同样保证事件转发存在（幂等），与「成功返回即转发可用」的不变量一致
+		_ = StartOpenCodeEvents()
 		return model.WebResult{Running: true, Success: true, URL: fmt.Sprintf("http://%s:%d", h, p), Health: health, Version: version}
 	}
 	WebSessMu.Unlock()
@@ -181,11 +183,17 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	if p == 0 {
 		h, p = hostname, port
 	}
-	setSession(h, p, info.Password)
 	health, version, ok := getOpenCodeHealthWithAuth(h, p, info.Password)
 	if !ok {
+		// 健康检查失败：不写入 WebSess，同时尽量停掉刚拉起的进程，
+		// 避免留下无主服务导致后续重试/回滚被「已有 OpenCode 服务正在运行」拦截。
+		_ = StopOpenCodeWeb()
 		return model.WebResult{Error: "服务已启动但健康检查失败"}
 	}
+	setSession(h, p, info.Password)
+	// 服务启动成功即保证事件转发可用：StopOpenCodeWeb 会停掉转发，
+	// 热更新等内部重启路径不一定再走前端 startEventStream()，这里负责恢复（幂等）。
+	_ = StartOpenCodeEvents()
 	return model.WebResult{Running: true, Success: true, URL: fmt.Sprintf("http://%s:%d", h, p), Health: health, Version: version}
 }
 

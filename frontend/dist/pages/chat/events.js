@@ -262,8 +262,13 @@ export function startEventStream() {
     // stopWeb() 与 checkWebStatus() 中复位，保证重启后能重新建立连接。
     if (api.StartOpenCodeEvents && !startEventStream.backendStarted) {
         startEventStream.backendStarted = true;
-        // 调用失败则复位标记，使下次有机会重试
-        api.StartOpenCodeEvents().catch(() => { startEventStream.backendStarted = false; });
+        // 调用失败或后端返回业务错误（如服务未启动）时复位标记，使下次有机会重试
+        api.StartOpenCodeEvents().then((res) => {
+            const payload = res && res.data ? res.data : res;
+            if (payload && payload.error) {
+                startEventStream.backendStarted = false;
+            }
+        }).catch(() => { startEventStream.backendStarted = false; });
     }
 }
 

@@ -143,13 +143,19 @@ func streamEventsOnce(ctx context.Context, sess *webSession, gen int, isReconnec
 	url := fmt.Sprintf("http://%s:%d/api/event", sess.hostname, sess.port)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		reportEventError(err.Error())
+		if ctx.Err() == nil {
+			reportEventError(err.Error())
+		}
 		return false
 	}
 	applyAuth(req, sess.password)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		reportEventError(err.Error())
+		// 主动停止（StopOpenCodeEvents 取消 ctx，例如热更新停服）导致的 context canceled
+		// 不是异常，不上报，避免前端误弹「事件流异常」。
+		if ctx.Err() == nil {
+			reportEventError(err.Error())
+		}
 		return false
 	}
 	defer resp.Body.Close()
@@ -157,11 +163,15 @@ func streamEventsOnce(ctx context.Context, sess *webSession, gen int, isReconnec
 	// 认证失败或路径不存在时 v2 会回落到 SPA 首页（200 + HTML），
 	// 此时没有任何 data: 行，前端表现为「连上了但收不到事件」，需显式报错。
 	if resp.StatusCode != http.StatusOK {
-		reportEventError(fmt.Sprintf("事件流连接失败: HTTP %d", resp.StatusCode))
+		if ctx.Err() == nil {
+			reportEventError(fmt.Sprintf("事件流连接失败: HTTP %d", resp.StatusCode))
+		}
 		return false
 	}
 	if isHTMLResponse(resp.Header.Get("Content-Type")) {
-		reportEventError("事件流连接失败：OpenCode v2 未提供 /api/event 端点（返回了网页内容）")
+		if ctx.Err() == nil {
+			reportEventError("事件流连接失败：OpenCode v2 未提供 /api/event 端点（返回了网页内容）")
+		}
 		return false
 	}
 

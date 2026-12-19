@@ -711,8 +711,10 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 		updateManager.mu.Unlock()
 		return st
 	}
+	// serviceTouched 记录服务是否被本次更新停止/重启过（早期失败时为 false）
+	serviceTouched := false
 	applyFailed := func(msg string, rolledBack bool) model.UpdateStatus {
-		return finish(model.UpdateStatus{Phase: model.UpdatePhaseFailed, Version: version, Error: msg, RolledBack: rolledBack})
+		return finish(model.UpdateStatus{Phase: model.UpdatePhaseFailed, Version: version, Error: msg, RolledBack: rolledBack, ServiceTouched: serviceTouched})
 	}
 
 	newBin := filepath.Join(updateDir(), updateNewBinName)
@@ -730,6 +732,9 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 		if !ownedByUs {
 			return applyFailed("检测到外部启动的 OpenCode 服务（"+desc+"），请先关闭后再完成更新", false)
 		}
+		// 一旦调用停服就标记「服务被动过」：StopOpenCodeWeb 内部会先停事件转发并清 WebSess，
+		// 即使后面的 service stop 命令报错，事件流也已断开，前端需要重建转发。
+		serviceTouched = true
 		if res := StopOpenCodeWeb(); res.Error != "" {
 			return applyFailed("停止服务失败: "+res.Error, false)
 		}
@@ -774,6 +779,9 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 	// 4) 重启服务
 	if wasRunning {
 		if res := StartOpenCodeWeb(port, hostname, password, proxy); res.Error != "" {
+			// 失败的新版本可能已经拉起了进程（只是健康检查失败）：先尽量停掉，
+			// 避免回滚启动旧版本时被「已有 OpenCode 服务正在运行」拦截。
+			_ = StopOpenCodeWeb()
 			// 新版本启动失败：回滚并恢复旧版本服务
 			_ = os.Remove(binPath)
 			_ = os.Rename(bak, binPath)

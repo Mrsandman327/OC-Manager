@@ -739,6 +739,9 @@ type UpdateStatus struct {
 	Total      int64  `json:"total"`                // 总字节（未知为 0）
 	Error      string `json:"error,omitempty"`      // 失败原因
 	RolledBack bool   `json:"rolledBack,omitempty"` // 应用失败且已自动回滚
+	// ServiceTouched 表示服务被本次更新停止或重启过（即使最终失败）。
+	// 前端据此决定是否需要清会话运行态；早期失败（服务未动）时为 false。
+	ServiceTouched bool `json:"serviceTouched,omitempty"`
 }
 
 // ProxyConfig 是启动 opencode serve 时注入的代理配置。

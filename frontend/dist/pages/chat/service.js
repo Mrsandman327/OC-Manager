@@ -1,8 +1,8 @@
 // ============================================================
 // chat-service.js — 服务管理 & API 工具
 // 依赖：core/state.js、core/utils.js（showToast, escapeHtml, getActiveMessagesEl, updateModelInfo）、core/apicall.js（api）、
-//       chat/config.js（getNetworkConfig）、chat/events.js（startEventStream, loadSessionStatuses）、
-//       chat/tree.js（buildTree）、chat/session.js（loadAgentModelSelectors）、
+//       chat/config.js（getNetworkConfig）、chat/events.js（startEventStream, loadSessionStatuses, refreshSessionStatusFromActive）、
+//       chat/tabs.js（renderTabsBar）、chat/tree.js（buildTree）、chat/session.js（loadAgentModelSelectors）、
 //       chat/search.js（initSearch, initUserNav）
 // 解环说明：updateModelInfo 经 core/utils.js 注册中心调用（render.js 注册实现），
 //           不再静态 import render.js。
@@ -13,7 +13,8 @@ import { buttonHtml } from '../../components/button/button.js';
 import { store, currentDir } from '../../core/state.js';
 import { showToast, showApiError, escapeHtml, getActiveMessagesEl, updateModelInfo, setRefreshServiceStatusHandler, mcpState, mcpRetryShouldStop, refreshTodoPanel } from '../../core/utils.js';
 import { getNetworkConfig } from './config.js';
-import { startEventStream } from './events.js';
+import { startEventStream, refreshSessionStatusFromActive } from './events.js';
+import { renderTabsBar } from './tabs.js';
 import { buildTree } from './tree.js';
 import { loadAgentModelSelectors } from './session.js';
 import { initSearch, initUserNav } from './search.js';
@@ -1063,23 +1064,54 @@ async function applyUpdate(version) {
     };
     tick();
 
+    var succeeded = false;
+    var updated = null;
     try {
-        var st = await api.ApplyOpenCodeUpdate(hostname, port, password, cfg);
+        updated = await api.ApplyOpenCodeUpdate(hostname, port, password, cfg);
         if (tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
-        if (st.phase === 'done') {
+        if (updated.phase === 'done') {
             m.markAllDone();
-            m.showDone(st.version || version);
+            m.showDone(updated.version || version);
+            succeeded = true;
         } else {
-            m.showFailed(st.error || '更新失败', !!st.rolledBack);
+            m.showFailed(updated.error || '更新失败', !!updated.rolledBack);
         }
     } catch (e) {
         if (tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
         m.showFailed((e && e.message ? e.message : String(e)), false);
     }
-    // 服务已被重启/版本已变化：刷新服务面板（版本号、健康状态）
-    setTimeout(function () {
-        try { loadServiceStatus(); } catch (_) {}
-    }, 800);
+    if (succeeded || (updated && updated.serviceTouched)) {
+        // 更新完成 / 服务被停止或重启过（含回滚）：重建事件转发与会话数据
+        rebuildAfterUpdate();
+    } else {
+        // 早期失败（更新文件丢失、外部服务拦截等，停服操作未发生）：
+        // 不清正在运行的会话状态，只刷新服务面板（版本号、健康状态）
+        setTimeout(function () {
+            try { loadServiceStatus(); } catch (_) {}
+        }, 800);
+    }
+}
+
+/** 热更新完成后的轻量重建：复位 SSE 标记并重建事件转发，刷新会话树/运行态/模型列表。
+ *  不清消息缓存、不动已打开的标签页，避免影响正在查看的会话内容。 */
+function rebuildAfterUpdate() {
+    startEventStream.backendStarted = false;
+    startEventStream();
+    resetSessionRuntimeState();
+    buildTree().catch(function () {});
+    // loadServiceStatus 内部会刷新模型/Agent 选择器，这里不再重复强制加载
+    loadServiceStatus();
+}
+
+/** 服务重启/停服后运行中的任务已中断：清掉旧的运行态，并刷新 Tab 状态点与发送按钮。
+ *  不清消息缓存、不动已打开的标签页。 */
+function resetSessionRuntimeState() {
+    store.sessionStatuses = {};
+    store.sessionStatusMeta = {};
+    store.sessionErrors = {};
+    store.sessionRunAlert = {};
+    try { renderTabsBar(); } catch (_) {}
+    try { refreshSessionStatusFromActive(store.currentSessionId); } catch (_) {}
 }
 
 /** 动态创建「完成更新」模态（复用 .modal-card 公共样式）。 */
