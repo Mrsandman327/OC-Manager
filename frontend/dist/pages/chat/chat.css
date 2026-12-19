@@ -64,6 +64,9 @@
     cursor: default;
     gap: 2px;
     padding: 0 8px 0 12px;
+    /* 面板本身有 --radius-lg 圆角，但 .oc-sessions 为拖拽手柄保留 overflow: visible，
+       头栏/底栏的直角背景会露出圆角外形成直角阴影，这里补上对应圆角 */
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 .oc-sessions-title {
     flex: 1;
@@ -1985,6 +1988,8 @@ svg.i.is-spinning {
     flex-shrink: 0;
     overflow: hidden;
     white-space: nowrap;
+    /* 与面板底部圆角对齐，避免底栏直角背景露出 */
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 .oc-tree-summary-icon {
     width: 12px;
