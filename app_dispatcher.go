@@ -502,6 +502,25 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 			return nil, err
 		}
 		return nil, a.ImportSkill(rootDir, sourcePath, skillName)
+	case "SearchSkillMarket":
+		var search string
+		var page, size int
+		if err := decodeArgs(args, &search, &page, &size); err != nil {
+			return nil, err
+		}
+		return a.SearchSkillMarket(search, page, size)
+	case "GetSkillMarketDetail":
+		var id string
+		if err := decodeArgs(args, &id); err != nil {
+			return nil, err
+		}
+		return a.GetSkillMarketDetail(id)
+	case "InstallSkillMarket":
+		var id, revision string
+		if err := decodeArgs(args, &id, &revision); err != nil {
+			return nil, err
+		}
+		return a.InstallSkillMarket(id, revision)
 	case "CheckOpenCodeVersion":
 		var currentVersion string
 		if err := decodeArgs(args, &currentVersion); err != nil {
