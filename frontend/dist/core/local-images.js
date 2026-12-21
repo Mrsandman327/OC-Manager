@@ -9,6 +9,7 @@
 //   - Windows 盘符路径：C:\dir\a.png / C:/dir/a.png
 //   - POSIX 绝对路径：/home/user/a.png（常见本地根前缀）
 //   - file:/// URI（Windows 与 POSIX 均可）
+//   - UNC file URI：file://host/share/a.png（网络共享路径）
 //   - 相对路径：images/a.png（相对当前会话目录 baseDir）
 // 跳过：
 //   - http(s):、data:、blob:、// 协议相对、/ 站点绝对路径
@@ -51,6 +52,19 @@ function toPathParts(src, baseDir) {
     let p = src;
     if (/^file:\/\//i.test(p)) {
         p = p.replace(/^file:\/\/?/i, '');
+        // UNC 网络路径：file://host/share/a.png → \\host\share\a.png
+        // 去掉 file:// 后既不以 / 开头也不是盘符（file:///C:/...）时按 UNC 处理；
+        // 不能落到下面的相对路径分支，否则会按 baseDir 拼出错误路径导致图片读取失败。
+        if (!p.startsWith('/') && !/^[a-zA-Z]:/.test(p)) {
+            try { p = decodeURIComponent(p); } catch (_) { /* 保持原样 */ }
+            const win = '\\\\' + p.replace(/\//g, '\\');
+            // 至少要有 host、share、文件名三段（\\host\share\file）；
+            // 只有 \\host 或 \\host\share 时没有目标文件，返回 null
+            const segs = win.slice(2).split('\\').filter(Boolean);
+            if (segs.length < 3) return null;
+            const idx = win.lastIndexOf('\\');
+            return { rootDir: win.slice(0, idx), relPath: '/' + win.slice(idx + 1) };
+        }
         try { p = decodeURIComponent(p); } catch (_) { /* 保持原样 */ }
         // file:///C:/... → /C:/... → C:/...（Windows 盘符前的 / 去掉；POSIX 的 /home 保留）
         if (/^\/[a-zA-Z]:/.test(p)) p = p.slice(1);
@@ -102,8 +116,12 @@ export async function hydrateLocalImages(container, baseDir) {
         if (img.dataset.localImageResolved === '1') return;
         let src = (img.getAttribute('src') || '').trim();
         if (!src) return;
-        // marked 可能对中文/空格做 URL 编码
-        try { src = decodeURI(src); } catch (_) { /* 保持原样 */ }
+        // marked 可能对中文/空格做 URL 编码；file: URL 在生成时已逐段 encodeURIComponent，
+        // 由 toPathParts 统一 decodeURIComponent 一次。这里若再 decodeURI，会被二次解码，
+        // 导致文件名里字面 %XX 序列（如 a%20b.png 编码为 a%2520b.png）被解错，故 file: 跳过。
+        if (!/^file:\/\//i.test(src)) {
+            try { src = decodeURI(src); } catch (_) { /* 保持原样 */ }
+        }
         if (!isLocalImageRef(src)) return;
 
         const clean = src.split(/[?#]/)[0];

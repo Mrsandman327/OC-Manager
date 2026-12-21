@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	iofs "io/fs"
+	"mime"
 	"net/url"
 	"os"
 	"os/exec"
@@ -632,6 +633,22 @@ func (a *App) LaunchWindowsTerminal(mode, webURL, dir string) model.WebResult {
 	return opencode.LaunchWindowsTerminal(mode, webURL, dir)
 }
 
+// resolveDialogStartDir 解析原生文件对话框的起始目录：
+// 优先用调用方传入的路径；为空时用 fallback；fallback 也为空时
+// 退回可执行文件目录，最后退回当前目录。
+func resolveDialogStartDir(initialDir, fallback string) string {
+	if s := strings.TrimSpace(initialDir); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(fallback); s != "" {
+		return s
+	}
+	if s := portable.ExeDir(); s != "" {
+		return s
+	}
+	return "."
+}
+
 // OpenDirectoryDialog 打开目录选择对话框，返回所选目录路径（取消时返回空字符串）。
 func (a *App) OpenDirectoryDialog() string {
 	return a.OpenDirectoryDialogAt("")
@@ -646,13 +663,7 @@ func (a *App) OpenDirectoryDialogAt(initialDir string) string {
 		return ""
 	}
 	// 起始目录：优先用调用方给的路径；为空时退回可执行文件目录，再退回当前目录
-	start := strings.TrimSpace(initialDir)
-	if start == "" {
-		start = portable.ExeDir()
-	}
-	if start == "" {
-		start = "."
-	}
+	start := resolveDialogStartDir(initialDir, "")
 	dir, err := a.app.Dialog.OpenFile().
 		SetTitle("选择工作目录").
 		SetDirectory(start).
@@ -663,6 +674,44 @@ func (a *App) OpenDirectoryDialogAt(initialDir string) string {
 		return ""
 	}
 	return dir
+}
+
+// OpenFilesDialog 打开原生多选文件对话框，返回所选文件（路径/名称/MIME）。
+// 桌面端输入区附件走 file: URL 时用；取消或对话框不可用/出错时返回空切片。
+// 不做大小限制：文件大小校验由 opencode 服务端负责，避免服务端调整后前端重复适配。
+func (a *App) OpenFilesDialog() []model.SelectedFile {
+	out := []model.SelectedFile{}
+	if a.app == nil {
+		return out
+	}
+	// 起始目录：优先用户主目录（选附件比 exe 安装目录更常用），取不到再走通用回退链
+	home, _ := os.UserHomeDir()
+	start := resolveDialogStartDir("", home)
+	paths, err := a.app.Dialog.OpenFile().
+		SetTitle("选择附件").
+		SetDirectory(start).
+		CanChooseFiles(true).
+		CanChooseDirectories(false).
+		PromptForMultipleSelection()
+	if err != nil {
+		return out
+	}
+	for _, p := range paths {
+		info, statErr := os.Stat(p)
+		if statErr != nil || info.IsDir() {
+			continue
+		}
+		mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(p)))
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
+		out = append(out, model.SelectedFile{
+			Path: p,
+			Name: filepath.Base(p),
+			Mime: mimeType,
+		})
+	}
+	return out
 }
 
 // OpenFileBrowserWindow 打开独立的文件浏览器窗口（桌面端 Wails 多窗口）。

@@ -42,7 +42,7 @@ import { refreshTree, createNewSession } from './pages/chat/tree.js';
 import { updateSendButton, scrollMessagesToBottom, updateScrollBottomButton } from './pages/chat/render.js';
 import { respondPermission } from './pages/chat/permission.js';
 import {
-    sendPrompt, abortSession, addAttachment, refreshCurrentSession,
+    sendPrompt, abortSession, addAttachment, addPathAttachments, refreshCurrentSession,
     initTreePanelResize, loadTreePanelWidth, applyTreePanelWidth,
     initSidepanelResize, loadSidepanelWidth, applySidepanelWidth,
     treePanelWidth, sidepanelWidth,
@@ -242,8 +242,21 @@ function initMain() {
     // MCP 连接器弹窗：绑定模型服务工具栏入口与表单交互（幂等）
     initMcpConfig();
 
-    // 附件
-    document.getElementById('btnAttachFile').addEventListener('click', () => {
+    // 附件：桌面端用 Wails 原生文件对话框拿绝对路径（file: URL 附件），Web 端仍走网页 input（data: URL）
+    document.getElementById('btnAttachFile').addEventListener('click', async () => {
+        if (isDesktopRuntime()) {
+            try {
+                const files = await api.OpenFilesDialog();
+                if (Array.isArray(files) && files.length) {
+                    addPathAttachments(files);
+                }
+                // 取消选择（空数组）时直接结束，不再弹网页选择框
+                return;
+            } catch (_) {
+                // 仅当绑定调用本身失败（如桌面端未生成绑定时）才回退到网页 input；
+                // 用户在原生对话框点取消在 Go 侧表现为空数组，不会走到这里。
+            }
+        }
         document.getElementById('ocFileInput').click();
     });
     document.getElementById('ocFileInput').addEventListener('change', (e) => {

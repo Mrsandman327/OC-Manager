@@ -502,6 +502,8 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 			return nil, err
 		}
 		return nil, a.ImportSkill(rootDir, sourcePath, skillName)
+	case "OpenFilesDialog":
+		return a.OpenFilesDialog(), nil
 	case "SearchSkillMarket":
 		var search string
 		var page, size int

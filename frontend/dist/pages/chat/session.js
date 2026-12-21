@@ -1102,6 +1102,53 @@ export function initSidepanelResize() {
 // 附件管理
 // ============================
 
+/** 把本地绝对路径转成 file: URL。仅接受对话框返回的绝对路径。
+ *  - Windows 盘符：E:\a\b -> file:///E:/a/b（盘符段保留冒号，其余段按 URL 编码）
+ *  - UNC 网络路径：\\server\share\a -> file://server/share/a（不能用 4 个斜杠，
+ *    否则服务端 fileURLToPath 会报 ERR_INVALID_FILE_URL_PATH）
+ *  - Unix 绝对路径：/a/b -> file:///a/b */
+function toFileUrl(path) {
+    const p = String(path || '').replace(/\\/g, '/');
+    const encodeSegs = s => s.split('/').map(seg => encodeURIComponent(seg)).join('/');
+    if (p.startsWith('//')) {
+        // UNC：//host/share/a -> file://host/share/a（host 不做段编码）
+        const rest = p.slice(2);
+        const slash = rest.indexOf('/');
+        const host = slash === -1 ? rest : rest.slice(0, slash);
+        const tail = slash === -1 ? '' : rest.slice(slash);
+        return 'file://' + host + encodeSegs(tail);
+    }
+    const encoded = p.split('/').map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg)) ? seg : encodeURIComponent(seg)).join('/');
+    if (encoded.charAt(0) === '/') return 'file://' + encoded; // Unix: /a/b -> file:///a/b
+    return 'file:///' + encoded;                               // Windows: E:/a/b -> file:///E:/a/b
+}
+
+/** 批量添加路径附件（桌面端原生对话框选出）：只存路径，内容由 opencode 服务端读取（file: URL）。
+ *  前端不做大小限制，限制由服务端决定，避免服务端调整后前端还要适配；
+ *  多个文件只重绘一次附件列表。 */
+export function addPathAttachments(files) {
+    const list = Array.isArray(files) ? files : [];
+    let changed = false;
+    list.forEach(file => {
+        if (!file || !file.path) return;
+        const filename = file.name || String(file.path).split(/[\\/]/).pop() || file.path;
+        // 只按路径去重（与 data 附件的文件名+大小口径互不影响）
+        if (store.attachedFiles.some(f => f.kind === 'path' && f.path === file.path)) {
+            showToast('文件已添加: ' + filename, 'info');
+            return;
+        }
+        // mime 只用于本地乐观消息判断是否为图片，opencode 服务端会自行按文件推断
+        store.attachedFiles.push({
+            kind: 'path',
+            path: file.path,
+            filename,
+            mime: file.mime || 'application/octet-stream'
+        });
+        changed = true;
+    });
+    if (changed) renderAttachedFiles();
+}
+
 /** 读取文件为 DataURL（用 FileReader） */
 export function readFileAsDataURL(file) {
     return new Promise((resolve, reject) => {
@@ -1120,7 +1167,8 @@ export function addAttachment(file) {
         return;
     }
     const filename = file.name;
-    if (store.attachedFiles.some(f => f.filename === filename && f.size === size)) {
+    // 只与同为 data 模式的附件比较，避免与路径附件（无 data、无 size）相互误判
+    if (store.attachedFiles.some(f => f.kind !== 'path' && f.filename === filename && f.size === size)) {
         showToast('文件已添加: ' + filename, 'info');
         return;
     }
@@ -1172,6 +1220,11 @@ export function buildParts(text, files) {
     }
     const source = Array.isArray(files) ? files : store.attachedFiles;
     source.forEach(f => {
+        if (f.kind === 'path' && f.path) {
+            // 路径附件：交给 opencode 服务端按 file: URL 直接读文件，不读入前端内存
+            parts.push({ type: 'file', mime: f.mime, filename: f.filename, url: toFileUrl(f.path) });
+            return;
+        }
         parts.push({ type: 'file', mime: f.mime, filename: f.filename, url: f.data });
     });
     return parts;

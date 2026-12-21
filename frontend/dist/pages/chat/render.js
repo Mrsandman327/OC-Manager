@@ -2317,6 +2317,9 @@ export function renderFilePart(part) {
     });
     el.appendChild(head);
     el.appendChild(body);
+    // 图片附件：路径附件/历史还原的 url 可能是 file:// 本地路径，WebView 不能直接加载，
+    // 复用正文本地图片补丁异步读盘转 data URL（已是 data: 的会被自动跳过，不会重复读取）。
+    if (isImage) hydrateLocalImages(el, currentDir());
     return el;
 }
 

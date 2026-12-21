@@ -744,6 +744,16 @@ type UpdateStatus struct {
 	ServiceTouched bool `json:"serviceTouched,omitempty"`
 }
 
+// SelectedFile 是原生文件对话框选出的文件信息，供输入区路径附件（file: URL）使用。
+// 只把路径交给 opencode 服务端读文件，不把文件内容编码进请求。
+type SelectedFile struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	// Mime 按文件扩展名推断，仅用于前端本地乐观渲染（判断是否为图片等）；
+	// 不会下发给 opencode，服务端会按文件自行推断。
+	Mime string `json:"mime"`
+}
+
 // ProxyConfig 是启动 opencode serve 时注入的代理配置。
 type ProxyConfig struct {
 	ProxyEnabled bool   `json:"proxyEnabled"`
