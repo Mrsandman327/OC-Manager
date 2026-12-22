@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,12 +66,107 @@ func resolveOpencodeBin() string {
 	return "opencode"
 }
 
+// 用户自定义环境变量：启动服务时注入 cmd.Env（与便携 XDG 同一位置），
+// opencode 服务进程及其加载的插件、拉起的 MCP 子进程都会继承。
+// 用互斥锁保护：StartOpenCodeWeb 写入，runOpencodeService 读取。
+var (
+	userServiceEnvMu sync.Mutex
+	userServiceEnv   []model.EnvKV
+)
+
+// setUserServiceEnv 记录本次启动要注入的用户自定义环境变量（StartOpenCodeWeb 开头调用）。
+func setUserServiceEnv(env []model.EnvKV) {
+	userServiceEnvMu.Lock()
+	userServiceEnv = append([]model.EnvKV(nil), env...)
+	userServiceEnvMu.Unlock()
+}
+
+// configuredUserEnv 返回当前要注入的用户自定义环境变量快照。
+func configuredUserEnv() []model.EnvKV {
+	userServiceEnvMu.Lock()
+	defer userServiceEnvMu.Unlock()
+	return append([]model.EnvKV(nil), userServiceEnv...)
+}
+
+// isValidEnvKey 校验环境变量名：字母或下划线开头，仅含字母、数字、下划线。
+func isValidEnvKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' {
+			continue
+		}
+		if i > 0 && c >= '0' && c <= '9' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// appendUserEnv 把用户自定义环境变量合并到 base 环境之上。
+//
+// 同名键必须先剔除再追加（Windows 环境变量名不区分大小写，其他平台区分）：
+// 环境变量是 KEY=VALUE 数组，同名重复时生效顺序不可靠（Linux getenv 取第一个、
+// Windows CreateProcess 行为未定义），必须保证每个键只出现一次。
+//
+// 非法变量名与保留键会被忽略：代理 4 键由 applyProxyToService 写入服务配置，
+// XDG_* 由 portable.ChildEnvFrom 注入，不允许在这里覆盖。
+func appendUserEnv(base []string, userEnv []model.EnvKV) []string {
+	if len(userEnv) == 0 {
+		return base
+	}
+	reserved := map[string]bool{
+		"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true,
+		"XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true,
+		"XDG_CACHE_HOME": true, "XDG_RUNTIME_DIR": true,
+	}
+	// 仅 Windows 环境变量名不区分大小写；其他平台按原样比较，避免误删系统里的同名异大小写变量
+	normKey := func(k string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(k)
+		}
+		return k
+	}
+	add := make([]string, 0, len(userEnv))
+	drop := make(map[string]bool, len(userEnv))
+	for _, kv := range userEnv {
+		key := strings.TrimSpace(kv.Key)
+		if !isValidEnvKey(key) {
+			continue
+		}
+		if reserved[strings.ToUpper(key)] {
+			continue
+		}
+		drop[normKey(key)] = true
+		add = append(add, key+"="+kv.Value)
+	}
+	if len(add) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base)+len(add))
+	for _, item := range base {
+		k := item
+		if i := strings.IndexByte(item, '='); i >= 0 {
+			k = item[:i]
+		}
+		if drop[normKey(k)] {
+			continue
+		}
+		out = append(out, item)
+	}
+	return append(out, add...)
+}
+
 // runOpencodeService 执行 `opencode service <args...>`，返回合并后的输出。
 // 可执行文件优先取程序目录下的 tools/opencode.exe（见 resolveOpencodeBin）。
 func runOpencodeService(args ...string) (string, error) {
 	cmd := exec.Command(resolveOpencodeBin(), append([]string{"service"}, args...)...)
-	// 子进程需要便携 XDG 变量，opencode 才会把配置/数据写进 agentdatas。
-	cmd.Env = portable.ChildEnvFrom(os.Environ())
+	// 子进程需要便携 XDG 变量，opencode 才会把配置/数据写进 agentdatas；
+	// 同时把用户自定义环境变量注入服务进程（runOpencodeService 覆盖 start/stop/set/unset 全部路径）。
+	cmd.Env = portable.ChildEnvFrom(appendUserEnv(os.Environ(), configuredUserEnv()))
 	executil.SetHideWindow(cmd, true)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
@@ -128,6 +224,9 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	if port <= 0 {
 		port = defaultPort
 	}
+	// 记录自定义环境变量：后续 runOpencodeService("start") 等命令会把它们注入
+	// 服务进程环境（与便携 XDG 同一位置），插件和 MCP 子进程都能读到。
+	setUserServiceEnv(proxy.UserEnv)
 
 	// 1) 本会话已连接的服务
 	WebSessMu.Lock()

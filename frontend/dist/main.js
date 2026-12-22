@@ -31,7 +31,7 @@ import {
     toggleSessions, toggleSidepanel,
 } from './pages/chat/mobile.js';
 import {
-    applyProxyConfig, updateProxyPreview,
+    applyProxyConfig, updateProxyPreview, addUserEnvRow,
     copyFrontendWebUrl, persistFrontendWebConfigFromInputs, loadFrontendWebConfigToInputs,
     checkFrontendWebStatus, ensureLanIPv4,
 } from './pages/chat/config.js';
@@ -290,6 +290,8 @@ function initMain() {
     // 文件浏览弹窗 (Web 端)：绑定统一由 bindFileBrowserEvents() 提供（独立窗口复用）
     bindFileBrowserEvents();
     document.getElementById('btnSaveProxy').addEventListener('click', applyProxyConfig);
+    // 自定义环境变量：点击添加一空行（行内增删与校验在 config.js）
+    document.getElementById('btnAddUserEnv')?.addEventListener('click', addUserEnvRow);
     ['proxyEnabled', 'proxyHost', 'proxyPort', 'serviceHost', 'servicePort'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener(id === 'proxyEnabled' ? 'change' : 'input', updateProxyPreview);

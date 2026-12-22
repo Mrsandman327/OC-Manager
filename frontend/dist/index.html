@@ -822,6 +822,16 @@
                                     </div>
                                 </div>
                                 <hr class="proxy-separator" />
+                                <div class="cfg-network-title">自定义环境变量</div>
+                                <div class="user-env-col-head">
+                                    <span>变量</span>
+                                    <span>值</span>
+                                    <span></span>
+                                </div>
+                                <div class="mcp-kv-list" id="userEnvList"></div>
+                                <oc-button variant="secondary" size="sm" class="mcp-kv-add" id="btnAddUserEnv">+ 添加环境变量</oc-button>
+                                <small class="user-env-hint">启动服务时注入 OpenCode 进程环境，插件（process.env）与 MCP 子进程可读取；保存后重启服务生效。不要与保留键同名（HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY、XDG_*）。</small>
+                                <hr class="proxy-separator" />
                                 <div class="cfg-network-title">代理设置</div>
                                 <label class="proxy-switch-row">
                                     <span>

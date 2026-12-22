@@ -942,6 +942,39 @@
     --oc-btn-bg-hover: transparent;
 }
 
+/* 网络配置 · 自定义环境变量：列头与输入行共用列宽（变量列比 MCP 默认更窄），
+   行结构复用 .mcp-kv-row / .mcp-kv-del / .mcp-kv-add */
+.user-env-col-head {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.5fr) 26px;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: 10.5px;
+    color: var(--text-muted);
+}
+.cfg-network .mcp-kv-row {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.5fr) 26px;
+}
+/* 行内校验错误：占满整行，空串时隐藏不占位 */
+.user-env-err {
+    grid-column: 1 / -1;
+    margin-top: -2px;
+    padding-left: 2px;
+    color: var(--danger);
+    font-size: 10.5px;
+    line-height: 1.4;
+}
+.user-env-err:empty { display: none; }
+/* oc-input 内层 input 的边框走 CSS 变量，错误态标红 */
+.mcp-kv-key.is-invalid { --oc-input-border: var(--danger); }
+.user-env-hint {
+    display: block;
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    line-height: 1.55;
+}
+
 /* 高级区折叠按钮 */
 .mcp-adv-toggle {
     display: flex;

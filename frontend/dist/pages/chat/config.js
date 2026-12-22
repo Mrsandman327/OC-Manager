@@ -31,6 +31,8 @@ const NETWORK_CONFIG_DEFAULTS = {
     proxyHost: '127.0.0.1',
     proxyPort: '7897',
     noProxy: '',
+    // 自定义环境变量列表 [{key, value}]：启动服务时注入 OpenCode 进程环境
+    userEnv: [],
 };
 
 /** 页面 Web 服务配置默认值 */
@@ -100,6 +102,9 @@ export function getNetworkConfig() {
         // noProxy：追加到 NO_PROXY 的自定义排除项（逗号分隔）；
         // 默认的 localhost,127.0.0.1 由后端始终保留。
         noProxy: saved.noProxy,
+        // userEnv：自定义环境变量列表 [{key, value}]，启动服务时注入 OpenCode 进程环境；
+        // 规范化时过滤掉非对象项（兼容旧版本或手改 localStorage）。
+        userEnv: normalizeUserEnvList(saved.userEnv),
     };
 }
 
@@ -113,6 +118,7 @@ export function saveNetworkConfig(config) {
         proxyHost: config.proxyHost || '127.0.0.1',
         proxyPort: config.proxyPort || '7897',
         noProxy: config.noProxy || '',
+        userEnv: normalizeUserEnvList(config.userEnv),
     }, ['serviceHost', 'servicePort', 'servicePassword', 'proxyHost', 'proxyPort', 'noProxy']);
 }
 
@@ -277,6 +283,9 @@ export function loadProxyConfigToInputs() {
         proxyPortEl.style.opacity = '';
         if (proxyNoProxyEl) proxyNoProxyEl.style.opacity = '';
     }
+    // 自定义环境变量：按保存的列表回填，并跟随服务运行态设置只读
+    renderUserEnvList(config.userEnv);
+    applyUserEnvReadonly(readonly);
     updateProxyPreview();
 }
 
@@ -299,7 +308,177 @@ export function applyProxyConfig() {
         showToast('代理端口必须是数字', 'error');
         return;
     }
-    saveNetworkConfig({ serviceHost, servicePort, servicePassword, proxyEnabled, proxyHost, proxyPort, noProxy });
+    // 自定义环境变量：任何一行非法 / 重名 / 使用保留键都会阻止保存
+    const badRow = validateUserEnvDom();
+    if (badRow) {
+        const badKeyInput = badRow.querySelector('.mcp-kv-key');
+        if (badKeyInput) badKeyInput.focus();
+        showToast('请先修正自定义环境变量中的错误', 'error');
+        return;
+    }
+    const userEnv = readUserEnvRows()
+        .map(row => ({ key: String(row.key || '').trim(), value: row.value == null ? '' : String(row.value) }))
+        .filter(row => row.key);
+    saveNetworkConfig({ serviceHost, servicePort, servicePassword, proxyEnabled, proxyHost, proxyPort, noProxy, userEnv });
+}
+
+// ============================
+// 自定义环境变量（启动服务时注入 OpenCode 进程环境，走 cmd.Env，与便携 XDG 同一位置）
+// ============================
+
+/** 保留变量名：代理设置与便携 XDG 由后端注入，禁止在自定义区重复定义（比较时忽略大小写） */
+const RESERVED_ENV_KEYS = [
+    'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
+    'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR',
+];
+
+/** 环境变量名合法格式（与后端 appendUserEnv 的校验保持一致） */
+const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** 规范化自定义环境变量列表：只保留 {key, value} 两个字符串字段，key 去掉首尾空白 */
+function normalizeUserEnvList(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(item => item && typeof item === 'object').map(item => ({
+        key: String(item.key == null ? '' : item.key).trim(),
+        value: String(item.value == null ? '' : item.value),
+    }));
+}
+
+/** 校验单行自定义环境变量，返回错误文案；键值都空的行返回空串（保存时忽略） */
+function validateUserEnvRow(row, rows, index) {
+    const key = String(row.key || '').trim();
+    const value = String(row.value == null ? '' : row.value);
+    if (!key && !value) return '';
+    if (!key) return '请填写变量名';
+    if (!ENV_KEY_RE.test(key)) return '变量名只能包含字母、数字、下划线，且不能以数字开头';
+    if (RESERVED_ENV_KEYS.indexOf(key.toUpperCase()) !== -1) {
+        return key + ' 是保留变量（由代理设置/便携目录管理），请勿在此重复定义';
+    }
+    // 重名按大小写不敏感判断，避免 Windows 下大小写不同被视为两个变量
+    for (let i = 0; i < rows.length; i++) {
+        if (i === index) continue;
+        if (String(rows[i].key || '').trim().toUpperCase() === key.toUpperCase()) {
+            return '变量名重复：' + key;
+        }
+    }
+    return '';
+}
+
+/** 从 DOM 行收集自定义环境变量（保留空键行，供保存校验“有值无键”使用） */
+function readUserEnvRows() {
+    const container = document.getElementById('userEnvList');
+    if (!container) return [];
+    return Array.from(container.querySelectorAll('.mcp-kv-row')).map(row => ({
+        key: (row.querySelector('.mcp-kv-key')?.value) || '',
+        value: (row.querySelector('.mcp-kv-value')?.value) || '',
+    }));
+}
+
+/** 在行内显示 / 清除错误提示（KEY 输入框靠 .is-invalid 走 CSS 变量标红） */
+function setUserEnvRowError(rowEl, message) {
+    const keyInput = rowEl.querySelector('.mcp-kv-key');
+    const errEl = rowEl.querySelector('.user-env-err');
+    if (keyInput) keyInput.classList.toggle('is-invalid', !!message);
+    if (errEl) errEl.textContent = message || '';
+}
+
+/** 重新校验整张列表并在每行显示错误，返回第一处错误的行元素（无错误返回 null） */
+function validateUserEnvDom() {
+    const container = document.getElementById('userEnvList');
+    if (!container) return null;
+    const rowEls = Array.from(container.querySelectorAll('.mcp-kv-row'));
+    const rows = rowEls.map(rowEl => ({
+        key: (rowEl.querySelector('.mcp-kv-key')?.value) || '',
+        value: (rowEl.querySelector('.mcp-kv-value')?.value) || '',
+    }));
+    let firstBad = null;
+    rowEls.forEach((rowEl, i) => {
+        const message = validateUserEnvRow(rows[i], rows, i);
+        setUserEnvRowError(rowEl, message);
+        if (message && !firstBad) firstBad = rowEl;
+    });
+    return firstBad;
+}
+
+/** 追加一行自定义环境变量（key / value 可空），返回新建的行元素。
+ *  DOM 结构对齐 MCP 配置的环境变量行：.mcp-kv-row > 两个 oc-input + oc-icon-button 删除按钮。 */
+function appendUserEnvRow(key, value) {
+    const container = document.getElementById('userEnvList');
+    if (!container) return null;
+    const row = document.createElement('div');
+    row.className = 'mcp-kv-row';
+
+    const keyInput = document.createElement('oc-input');
+    keyInput.className = 'mcp-kv-key';
+    keyInput.placeholder = 'KEY';
+    keyInput.setAttribute('autocomplete', 'off');
+    keyInput.value = key == null ? '' : String(key);
+
+    const valueInput = document.createElement('oc-input');
+    valueInput.className = 'mcp-kv-value';
+    valueInput.placeholder = 'value';
+    valueInput.setAttribute('autocomplete', 'off');
+    valueInput.value = value == null ? '' : String(value);
+
+    // 图标按钮统一为 <oc-icon-button>（与 MCP 的键值对行一致）
+    const delBtn = document.createElement('oc-icon-button');
+    delBtn.className = 'mcp-kv-del';
+    delBtn.setAttribute('size', 'sm');
+    delBtn.setAttribute('icon', 'i-x');
+    delBtn.setAttribute('title', '删除这一行');
+    delBtn.setAttribute('aria-label', '删除这一行');
+    delBtn.addEventListener('click', function () {
+        row.remove();
+        // 删除后重校验剩余行（解除可能残留的“变量名重复”错误）
+        validateUserEnvDom();
+    });
+
+    // 输入时清除本行错误（不实时报错，避免输入过程中被红线打扰）；保存时全量校验
+    const clearRowError = function () { setUserEnvRowError(row, ''); };
+    keyInput.addEventListener('input', clearRowError);
+    valueInput.addEventListener('input', clearRowError);
+
+    const errEl = document.createElement('div');
+    errEl.className = 'user-env-err';
+
+    row.appendChild(keyInput);
+    row.appendChild(valueInput);
+    row.appendChild(delBtn);
+    row.appendChild(errEl);
+    container.appendChild(row);
+    return row;
+}
+
+/** 用列表重建自定义环境变量行（打开网络配置时调用） */
+function renderUserEnvList(list) {
+    const container = document.getElementById('userEnvList');
+    if (!container) return;
+    container.innerHTML = '';
+    normalizeUserEnvList(list).forEach(item => appendUserEnvRow(item.key, item.value));
+}
+
+/** 点击「+ 添加环境变量」：追加空行并聚焦到变量名输入框 */
+export function addUserEnvRow() {
+    const row = appendUserEnvRow('', '');
+    const keyInput = row && row.querySelector('.mcp-kv-key');
+    if (keyInput) keyInput.focus();
+}
+
+/** 设置自定义环境变量区的只读态：服务运行中不可修改（与上方 host / port / 代理字段一致） */
+function applyUserEnvReadonly(readonly) {
+    const container = document.getElementById('userEnvList');
+    if (container) {
+        container.querySelectorAll('.mcp-kv-key, .mcp-kv-value').forEach(el => {
+            el.readOnly = readonly;
+            el.style.opacity = readonly ? '0.6' : '';
+        });
+        container.querySelectorAll('.mcp-kv-del').forEach(el => {
+            el.disabled = readonly;
+            el.style.opacity = readonly ? '0.4' : '';
+        });
+    }
+    const addBtn = document.getElementById('btnAddUserEnv');
+    if (addBtn) addBtn.disabled = readonly;
 }
 
 // ============================

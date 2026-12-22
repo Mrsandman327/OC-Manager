@@ -762,6 +762,16 @@ type ProxyConfig struct {
 	// NoProxy 是追加到 NO_PROXY 的自定义排除项（逗号分隔），
 	// 默认的 localhost,127.0.0.1 始终保留。
 	NoProxy string `json:"noProxy"`
+	// UserEnv 是用户自定义环境变量：启动 opencode 服务时注入服务进程的 cmd.Env
+	// （与便携 XDG 同一位置），opencode 插件与 MCP 子进程可继承读取。
+	UserEnv []EnvKV `json:"userEnv,omitempty"`
+}
+
+// EnvKV 是一条自定义环境变量（键值对）。
+// 用切片而非 map 是为了保留前端的编辑顺序。
+type EnvKV struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 // ProxyURL 返回应用内代理配置对应的代理 URL。
