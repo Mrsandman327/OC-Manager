@@ -748,6 +748,36 @@ async function renderPptxPreview(item, bodyEl, isCurrentRequest) {
     }
 }
 
+/** 被预览 Markdown 文档所在绝对目录（文档内相对本地链接的解析基准）：
+ *  item.path 是相对 rootDir 的路径（如 /docs/guide.md）→ <rootDir>/docs；
+ *  文档在 rootDir 根下时返回 rootDir 本身；rootDir 为空时返回空串（回退默认基准）。 */
+function markdownBaseDir(rootDir, mdFilePath) {
+    var root = String(rootDir || '').trim();
+    if (!root) return '';
+    var winRoot = root.match(/^([A-Za-z]):[\\/]?$/);
+    var isWin = /^[A-Za-z]:/.test(root) || root.startsWith('\\\\');
+    // 规范化基准目录：保留根形式（'/'、'C:\'），其余按平台统一分隔符并去掉尾部斜杠
+    var baseRoot;
+    if (winRoot) {
+        baseRoot = winRoot[1] + ':\\';
+    } else if (root === '/') {
+        baseRoot = '/';
+    } else if (isWin) {
+        baseRoot = root.replace(/\//g, '\\').replace(/\\+$/, '');
+    } else {
+        baseRoot = root.replace(/\\/g, '/').replace(/\/+$/, '');
+    }
+    var dir = dirname(String(mdFilePath || '').replace(/\\/g, '/'));
+    // 文档在根目录下（或没有目录）时，基准就是根本身
+    var dirIsRoot = !dir || dir === '.' || dir === '/' || /^[A-Za-z]:[\\/]?$/.test(dir);
+    if (dirIsRoot) return baseRoot;
+    dir = dir.replace(/^[\\/]+/, '').replace(/[\\/]+$/, '');
+    if (!dir) return baseRoot;
+    // 拼子目录时统一用平台分隔符；根目录自带的尾斜杠不重复拼（C:\ + docs → C:\docs）
+    if (isWin) return baseRoot.replace(/\\+$/, '') + '\\' + dir.replace(/\//g, '\\');
+    return baseRoot.replace(/\/+$/, '') + '/' + dir;
+}
+
 export async function renderTextualFilePreview(item, meta, readData, ext, isCurrentRequest) {
     var state = store.fileBrowserState;
     var bodyEl = document.getElementById('filePreviewBody');
@@ -761,6 +791,14 @@ export async function renderTextualFilePreview(item, meta, readData, ext, isCurr
         var resolvedHtml = await resolveMarkdownImages(rawHtml, state.rootDir, item.path);
         if (isCurrentRequest && !isCurrentRequest()) return;
         bodyEl.innerHTML = '<div class="oc-text file-browser-markdown">' + sanitizeMarkedHtml(resolvedHtml) + '</div>';
+        // Markdown 文档里的相对本地链接应相对“本文档所在目录”解析（而非当前会话项目根）：
+        // 给 sanitize 转换出的 .oc-local-path 链接标上基准目录，openLocalPath 解析相对路径时优先使用
+        var baseDir = markdownBaseDir(state.rootDir, item.path);
+        if (baseDir) {
+            bodyEl.querySelectorAll('.oc-local-path').forEach(function(el) {
+                if (!el.dataset.base) el.dataset.base = baseDir;
+            });
+        }
         return;
     }
     if (isHtmlExtension(ext)) {

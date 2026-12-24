@@ -21,6 +21,7 @@ import {
 } from './browser.js';
 import { bindTerminalEvents } from './terminal.js';
 import { fileBrowserReloadActiveFromDisk } from './preview.js';
+import { tryHandleLocalPathClick } from '../chat/local-path.js';
 
 /** 绑定文件浏览器工具栏、上传弹窗、模式切换等交互（主窗口与独立窗口共用一套）。 */
 export function bindFileBrowserEvents() {
@@ -109,6 +110,9 @@ export function initStandaloneFileBrowser() {
         // 与主工作台一致：外部链接交给系统浏览器（桌面）/ 新标签页（Web），
         // 否则文件预览里的 <a href> 会直接把 WebView 导航离开文件浏览器。
         document.addEventListener('click', function(e) {
+            // 本地路径链接（Markdown 本地链接由 core/sanitize.js 转成 .oc-local-path）：
+            // 与主工作台共用同一套点击处理（local-path.js 的 tryHandleLocalPathClick）
+            if (tryHandleLocalPathClick(e)) return;
             var a = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
             if (!a) return;
             var href = a.getAttribute('href') || '';

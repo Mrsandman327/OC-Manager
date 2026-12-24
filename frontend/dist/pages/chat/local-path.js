@@ -27,10 +27,13 @@ const PATH_RE = /["']((?:file:\/\/\/?)?[A-Za-z]:[\\/][^"'\n]+)["']|(?<![A-Za-z0-
 // 路径尾部常见的标点：链接化时剥掉，避免点开 404
 const TRAILING_PUNCT = /[.,;:!?)\]}，。；：、！？）】]+$/;
 
-/** 判断是否为绝对路径（Windows 盘符路径、POSIX 根路径、file:// URI） */
+/** 判断是否为绝对路径（Windows 盘符路径、反斜杠 UNC 网络路径、POSIX 根路径、file:// URI） */
 export function isAbsoluteLocalPath(raw) {
     const p = String(raw || '');
-    return /^[A-Za-z]:[\\/]/.test(p) || /^file:\/\//i.test(p) || p.startsWith('/');
+    return /^[A-Za-z]:[\\/]/.test(p)
+        || /^\\\\[^\\]/.test(p)   // \\host\share\... 反斜杠 UNC（排除裸 \\）
+        || /^file:\/\//i.test(p)
+        || p.startsWith('/');
 }
 
 /**
@@ -156,6 +159,35 @@ function normalizeLocalPath(raw) {
     return p;
 }
 
+/** 折叠路径片段中的 . 与 ..（返回规范化后的段数组）。
+ *  minDepth 为最少保留的段数（UNC 需保留 host/share 两段，越界的 .. 直接丢弃）。 */
+function collapseSegments(s, minDepth) {
+    const floor = minDepth || 0;
+    const out = [];
+    String(s || '').replace(/\\/g, '/').split('/').forEach(function(seg) {
+        if (!seg || seg === '.') return;
+        if (seg === '..') {
+            if (out.length > floor) out.pop();
+            return;
+        }
+        out.push(seg);
+    });
+    return out;
+}
+
+/** 折叠绝对路径中的 . 与 .. 段（E:\proj\docs\..\a.md → E:\proj\a.md），
+ *  保留盘符 / UNC / POSIX 根前缀与原有分隔符风格；
+ *  UNC 的 host/share 作为不可回退的根（与 Go filepath.Clean 语义一致）。 */
+function collapsePathDots(full) {
+    const raw = String(full || '');
+    const drive = raw.match(/^[A-Za-z]:/);
+    if (drive) return drive[0] + '\\' + collapseSegments(raw.slice(2)).join('\\');
+    if (raw.startsWith('//')) return '//' + collapseSegments(raw.slice(2), 2).join('/');
+    if (raw.startsWith('\\\\')) return '\\\\' + collapseSegments(raw.slice(2), 2).join('\\');
+    if (raw.startsWith('/')) return '/' + collapseSegments(raw.slice(1)).join('/');
+    return raw;
+}
+
 /**
  * 同步拼接相对路径（按当前项目目录直接拼，不做文件搜索）；本身是绝对路径时原样返回。
  * 仅作为兜底/测试使用；openLocalPath 对相对路径会先走 /api/fs/find 搜索。
@@ -189,13 +221,23 @@ function pickBestFindMatch(paths, rel) {
 
 /**
  * 解析相对路径（异步）：
- * 与官方 Web 一致，以项目目录为 location 调 /api/fs/find 搜索相对路径，
- * 得到相对项目根的命中路径（例如 doc/cover.png → memory-mcp/doc/cover.png）；
- * 搜索失败或无结果时回退到「项目目录 + 相对路径」（项目根下直接存在的情况）。
+ * - 传入 baseDir（显式基准目录，如文件预览里的被预览文档所在目录）时：
+ *   直接在该目录下拼接（Markdown 相对链接应相对本文档目录，不走项目目录搜索）；
+ * - 否则与官方 Web 一致，以项目目录为 location 调 /api/fs/find 搜索相对路径，
+ *   得到相对项目根的命中路径（例如 doc/cover.png → memory-mcp/doc/cover.png）；
+ *   搜索失败或无结果时回退到「项目目录 + 相对路径」（项目根下直接存在的情况）。
  * @param {string} rel 规范化后的相对路径
+ * @param {string} [baseDir] 显式基准目录（绝对路径）
  * @returns {Promise<string>} 解析后的绝对路径（无法解析时仍返回相对路径）
  */
-async function resolveRelativeLocalPath(rel) {
+async function resolveRelativeLocalPath(rel, baseDir) {
+    const explicitBase = String(baseDir || '').trim();
+    if (explicitBase) {
+        const isWinBase = /^[A-Za-z]:/.test(explicitBase) || explicitBase.startsWith('\\\\');
+        const sep = isWinBase ? '\\' : '/';
+        const relNorm = isWinBase ? rel.replace(/\//g, '\\') : rel.replace(/\\/g, '/');
+        return normalizeLocalPath(explicitBase.replace(/[\\/]+$/, '') + sep + relNorm.replace(/^[\\/]+/, ''));
+    }
     const base = currentDir();
     if (!base) return rel;
     const baseTrim = base.replace(/[\\/]+$/, '');
@@ -226,13 +268,19 @@ async function resolveRelativeLocalPath(rel) {
  * 打开正文里的本地路径（绝对路径或相对路径）：
  * 先确认文件存在，再交给文件浏览器定位预览；不存在再尝试当目录打开。
  * 目录/文件、能否预览、不可预览时的表现，都由文件浏览器决定。
+ * @param {string} rawPath 绝对或相对路径
+ * @param {string} [baseDir] 相对路径解析的显式基准目录（文件预览场景传被预览文档所在目录）
  */
-export async function openLocalPath(rawPath) {
+export async function openLocalPath(rawPath, baseDir) {
     let full = normalizeLocalPath(rawPath);
-    // 相对路径：与官方 Web 一致，先在项目目录内搜索，再把命中路径拼成绝对路径
+    // 相对路径：有显式基准目录时按它拼接；否则与官方 Web 一致，先在项目目录内搜索，
+    // 再把命中路径拼成绝对路径
     if (!isAbsoluteLocalPath(full)) {
-        full = await resolveRelativeLocalPath(full);
+        full = await resolveRelativeLocalPath(full, baseDir);
     }
+    // 折叠 . 与 .. 段（如 E:\proj\docs\..\a.md → E:\proj\a.md）：
+    // 避免把带 .. 的目录当 rootDir 传给文件浏览器（后端也会 Clean，但界面路径更规整）
+    if (isAbsoluteLocalPath(full)) full = collapsePathDots(full);
     if (!isAbsoluteLocalPath(full)) {
         showToast('暂时只支持本地绝对路径或相对路径', 'warning');
         return;
@@ -264,4 +312,25 @@ export async function openLocalPath(rawPath) {
     } catch (_) {
         showToast('文件不存在或无法访问', 'warning');
     }
+}
+
+
+/**
+ * 全局点击委托：命中 .oc-local-path（正文裸路径/行内代码路径，以及 sanitizeMarkedHtml
+ * 转换出的 Markdown 本地链接）时，交给文件浏览器预览。主工作台（main.js）与独立文件
+ * 浏览器窗口（filebrowser/entry.js）共用同一实现，避免两处规则不同步。
+ * 链接上的 data-base 是相对路径的显式基准目录（文件预览的 Markdown 链接会带上）。
+ * @param {MouseEvent} event 点击事件
+ * @returns {boolean} 是否命中本地路径链接（命中时调用方应直接 return）
+ */
+export function tryHandleLocalPathClick(event) {
+    const el = (event.target && event.target.closest)
+        ? event.target.closest('.oc-local-path')
+        : null;
+    if (!el) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const path = el.dataset.path || '';
+    if (path) openLocalPath(path, el.dataset.base || '');
+    return true;
 }

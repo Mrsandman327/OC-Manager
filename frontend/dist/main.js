@@ -49,6 +49,7 @@ import {
 } from './pages/chat/session.js';
 import { closeDirBrowserModal, goDirBrowserUp, selectDirBrowserCurrent, goDirBrowserPath } from './pages/filebrowser/dir.js';
 import { bindFileBrowserEvents } from './pages/filebrowser/entry.js';
+import { tryHandleLocalPathClick } from './pages/chat/local-path.js';
 import {
     showAddPresetModal, handleSlimSave, openSlimDir, setPresetSearchQuery,
 } from './pages/omo/omo.js';
@@ -88,9 +89,13 @@ function initMain() {
     // 静态弹窗：统一接管关闭按钮、点击遮罩空白、Esc 只关栈顶
     enhanceModals(document);
 
-    // 全局拦截外部链接点击：防止 WebView/页面导航离开工作台（聊天消息里的 markdown 链接也走这里）
+    // 全局拦截外部链接与本地路径链接点击：防止 WebView/页面导航离开工作台；
+    // 本地路径链接（裸路径/行内代码由 local-path.js 的 enhanceLocalPaths 生成，
+    // Markdown 本地链接由 core/sanitize.js 转成同款 .oc-local-path）统一交给内嵌文件浏览器预览，
+    // 覆盖聊天、侧问、知识库、技能详情、项目配置等所有渲染区域。
     document.addEventListener('click', function(e) {
         var target = e.target;
+        if (tryHandleLocalPathClick(e)) return;
         var a = (target && target.closest) ? target.closest('a[href]') : null;
         if (!a) return;
         var href = a.getAttribute('href') || '';
