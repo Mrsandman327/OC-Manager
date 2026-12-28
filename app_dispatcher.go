@@ -24,6 +24,13 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 			return nil, err
 		}
 		return a.StartFrontendWeb(port, hostname), nil
+	case "SetFrontendWebPassword":
+		var password string
+		if err := decodeArgs(args, &password); err != nil {
+			return nil, err
+		}
+		a.SetFrontendWebPassword(password)
+		return true, nil
 	case "StopFrontendWeb":
 		return a.StopFrontendWeb(), nil
 	case "GetFrontendWebStatus":

@@ -6,12 +6,42 @@
 
 import { NETWORK_CONFIG_KEY } from '../../core/theme.js';
 import { FRONTEND_WEB_CONFIG_KEY, store } from '../../core/state.js';
-import { showToast, showApiError, copyToClipboard } from '../../core/utils.js';
+import { showToast, showApiError, copyToClipboard, isDesktopRuntime } from '../../core/utils.js';
 import { api } from '../../core/apicall.js';
 
 // ============================
 // 网络配置 — localStorage 读写
 // ============================
+
+/** 绑定密码输入框的明文显示/隐藏按钮（网络配置「服务访问口令」与 Web 服务「访问密码」共用）。
+ *  每次调用都会把输入框重置回密文状态并同步按钮外观；按钮元素不存在时返回 null。 */
+function bindPasswordToggle(inputId, toggleId, labels) {
+    const inputEl = document.getElementById(inputId);
+    const btnEl = document.getElementById(toggleId);
+    if (!btnEl) return null;
+    const showTitle = (labels && labels.show) || '显示密码';
+    const hideTitle = (labels && labels.hide) || '隐藏密码';
+    // 每次加载都回到隐藏态，避免上次打开时留下的明文状态
+    if (inputEl) inputEl.type = 'password';
+    btnEl.classList.remove('is-visible');
+    btnEl.title = showTitle;
+    btnEl.setAttribute('aria-label', showTitle);
+    btnEl.setAttribute('aria-pressed', 'false');
+    if (!btnEl.dataset.bound) {
+        btnEl.dataset.bound = '1';
+        btnEl.addEventListener('click', function () {
+            const target = document.getElementById(inputId);
+            if (!target) return;
+            const show = target.type === 'password';
+            target.type = show ? 'text' : 'password';
+            btnEl.classList.toggle('is-visible', show);
+            btnEl.title = show ? hideTitle : showTitle;
+            btnEl.setAttribute('aria-label', show ? hideTitle : showTitle);
+            btnEl.setAttribute('aria-pressed', show ? 'true' : 'false');
+        });
+    }
+    return btnEl;
+}
 
 /** 端口归一化：非法值（空 / 0 / 非数字 / 超范围）一律回退默认，避免界面显示 0 或 NaN。
  *  背景：用户反馈"端口没保存、每次打开显示 0"——存进去的可能是 0/空串这类无效值，
@@ -39,6 +69,7 @@ const NETWORK_CONFIG_DEFAULTS = {
 const FRONTEND_WEB_DEFAULTS = {
     host: '127.0.0.1',
     port: '8081',
+    password: '',
 };
 
 /** 读取 localStorage 中的 JSON 配置并补齐默认值。
@@ -124,10 +155,11 @@ export function saveNetworkConfig(config) {
 
 /** 从 localStorage 读取页面 Web 服务配置 */
 export function getFrontendWebConfig() {
-    const saved = readStore(FRONTEND_WEB_CONFIG_KEY, FRONTEND_WEB_DEFAULTS, ['host', 'port']);
+    const saved = readStore(FRONTEND_WEB_CONFIG_KEY, FRONTEND_WEB_DEFAULTS, ['host', 'port', 'password']);
     return {
         host: saved.host,
         port: normalizePort(saved.port, '8081'),
+        password: saved.password || '',
     };
 }
 
@@ -136,19 +168,32 @@ export function saveFrontendWebConfig(config) {
     return writeStore(FRONTEND_WEB_CONFIG_KEY, {
         host: config.host || '127.0.0.1',
         port: normalizePort(config.port, '8081'),
-    }, ['host', 'port']);
+        password: config.password || '',
+    }, ['host', 'port', 'password']);
 }
 
 /** 将 Web 服务配置加载到弹窗输入框
  *  监听地址优先使用后端探测的本机局域网 IPv4（启动时已探测并缓存）；
- *  后端未探测到时回退到 localStorage 中保存的监听地址。 */
+ *  后端未探测到时回退到 localStorage 中保存的监听地址。
+ *  Web 端（浏览器/手机）不显示 Web 服务配置，这里直接跳过。 */
 export async function loadFrontendWebConfigToInputs() {
+    if (!isDesktopRuntime()) return getFrontendWebConfig();
     const hostEl = document.getElementById('frontendWebHost');
     const portEl = document.getElementById('frontendWebPort');
+    const passwordEl = document.getElementById('frontendWebPassword');
     const config = getFrontendWebConfig();
     const lan = await ensureLanIPv4();
     if (hostEl) hostEl.value = lan || config.host;
     if (portEl) portEl.value = config.port;
+    if (passwordEl) {
+        passwordEl.value = config.password || '';
+        // 标记密码框已完成回填，后续输入事件才允许覆盖已保存的密码（避免启动时序把密码冲成空）
+        passwordEl.dataset.loaded = '1';
+    }
+    // 访问密码明文显示按钮（与「服务访问口令」同一套交互；运行中也可点开查看当前密码）
+    bindPasswordToggle('frontendWebPassword', 'btnToggleFrontendWebPwd', { show: '显示密码', hide: '隐藏密码' });
+    // 回填后按当前运行状态同步输入框锁定状态（运行中置灰）
+    syncFrontendWebInputsLocked();
     return config;
 }
 
@@ -156,7 +201,24 @@ export async function loadFrontendWebConfigToInputs() {
 export function persistFrontendWebConfigFromInputs() {
     const host = document.getElementById('frontendWebHost')?.value.trim() || '127.0.0.1';
     const port = document.getElementById('frontendWebPort')?.value.trim() || '8081';
-    return saveFrontendWebConfig({ host, port });
+    const passwordEl = document.getElementById('frontendWebPassword');
+    // 密码框还没被 loadFrontendWebConfigToInputs 回填时，保留 localStorage 里已保存的密码，
+    // 防止启动阶段 checkFrontendWebStatus 触发的持久化把密码覆盖为空。
+    const password = (passwordEl && passwordEl.dataset.loaded === '1')
+        ? (passwordEl.value.trim())
+        : (getFrontendWebConfig().password || '');
+    return saveFrontendWebConfig({ host, port, password });
+}
+
+/** 访问密码输入框变更：保存到本地并同步给后端（运行中输入框已置灰，不会触发此事件）。 */
+export async function persistFrontendWebPasswordFromInput() {
+    if (!isDesktopRuntime()) return;
+    const config = persistFrontendWebConfigFromInputs();
+    try {
+        await api.SetFrontendWebPassword(config.password || '');
+    } catch (e) {
+        showApiError('保存访问密码失败: ', e);
+    }
 }
 
 /** 复制页面 Web 服务访问地址到剪贴板 */
@@ -236,31 +298,9 @@ export function loadProxyConfigToInputs() {
     // 运行中修改不生效（需重启服务），因此服务运行期间与 host/port 一并置灰。
     if (servicePwdEl) servicePwdEl.readOnly = readonly;
     // 显示明文按钮（复用 provider 的 .btn-eye 交互）
-    const pwdToggleEl = document.getElementById('btnToggleServicePwd');
+    const pwdToggleEl = bindPasswordToggle('servicePassword', 'btnToggleServicePwd', { show: '显示口令', hide: '隐藏口令' });
     // 只读期间同步禁用"显示明文"按钮（与口令输入框状态保持一致）
     if (pwdToggleEl) pwdToggleEl.disabled = readonly;
-    const pwdInputEl = document.getElementById('servicePassword');
-    if (pwdToggleEl) {
-        // 每次加载都回到隐藏态，避免上次打开时留下的明文状态
-        if (pwdInputEl) pwdInputEl.type = 'password';
-        pwdToggleEl.classList.remove('is-visible');
-        pwdToggleEl.title = '显示口令';
-        pwdToggleEl.setAttribute('aria-label', '显示口令');
-        pwdToggleEl.setAttribute('aria-pressed', 'false');
-    }
-    if (pwdToggleEl && !pwdToggleEl.dataset.bound) {
-        pwdToggleEl.dataset.bound = '1';
-        pwdToggleEl.addEventListener('click', function() {
-            const input = document.getElementById('servicePassword');
-            if (!input) return;
-            const show = input.type === 'password';
-            input.type = show ? 'text' : 'password';
-            pwdToggleEl.classList.toggle('is-visible', show);
-            pwdToggleEl.title = show ? '隐藏口令' : '显示口令';
-            pwdToggleEl.setAttribute('aria-label', show ? '隐藏口令' : '显示口令');
-            pwdToggleEl.setAttribute('aria-pressed', show ? 'true' : 'false');
-        });
-    }
     proxyEnabledEl.disabled = readonly;
     proxyHostEl.readOnly = readonly;
     proxyPortEl.readOnly = readonly;
@@ -502,6 +542,8 @@ export async function ensureLanIPv4(force) {
 
 /** 检测页面 Web 服务是否正在运行 */
 export async function checkFrontendWebStatus() {
+    // Web 端不查询也不显示页面 Web 服务状态（配置只在桌面端可操作）
+    if (!isDesktopRuntime()) return;
     try {
         const config = persistFrontendWebConfigFromInputs();
         const host = config.host || '127.0.0.1';
@@ -516,13 +558,21 @@ export async function checkFrontendWebStatus() {
     renderFrontendWebStatus();
 }
 
+/** 运行中锁定监听地址/端口/访问密码输入框（避免运行中改动导致界面与后端不一致），停止后恢复可编辑 */
+function syncFrontendWebInputsLocked() {
+    ['frontendWebHost', 'frontendWebPort', 'frontendWebPassword'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = !!store.frontendWebRunning;
+    });
+}
+
 /** 渲染页面 Web 服务状态 UI */
 export function renderFrontendWebStatus() {
+    if (!isDesktopRuntime()) return;
+    syncFrontendWebInputsLocked();
     const statusEl = document.getElementById('frontendWebStatus');
     const urlEl = document.getElementById('frontendWebUrl');
     const btnCopy = document.getElementById('btnCopyFrontendWebUrl');
-    const btnToolbar = document.getElementById('btnFrontendWebConfig');
-    const toolbarDot = document.getElementById('frontendWebToolbarDot');
     if (!statusEl || !urlEl || !btnCopy) return;
     statusEl.textContent = store.frontendWebRunning ? '运行中' : '未启动';
     statusEl.classList.toggle('frontend-web-status-running', store.frontendWebRunning);
@@ -531,13 +581,6 @@ export function renderFrontendWebStatus() {
     urlEl.href = store.frontendWebURL || '#';
     urlEl.classList.toggle('disabled', !store.frontendWebURL);
     btnCopy.disabled = !store.frontendWebURL;
-    if (toolbarDot) {
-        toolbarDot.classList.toggle('on', store.frontendWebRunning);
-        toolbarDot.classList.toggle('off', !store.frontendWebRunning);
-    }
-    if (btnToolbar) {
-        btnToolbar.title = store.frontendWebRunning && store.frontendWebURL ? `Web服务运行中: ${store.frontendWebURL}` : 'Web服务';
-    }
     // 配置弹窗通过事件同步开关与「打开地址」可用态
     window.dispatchEvent(new CustomEvent('oc-frontend-web-status'));
     // 与状态同步刷新二维码（fire-and-forget，内部自行探测局域网地址）
@@ -560,6 +603,7 @@ async function resolveFrontendWebQrUrl(host, port) {
  *  - 运行中：用实际生效的访问地址；监听本机/通配地址时给黄色提示（建议改 0.0.0.0）。
  *  启动/停止服务后由 renderFrontendWebStatus 触发重新生成。 */
 async function renderFrontendWebQr() {
+    if (!isDesktopRuntime()) return;
     const box = document.getElementById('frontendWebQrBox');
     const hint = document.getElementById('frontendWebQrHint');
     if (!box || !hint) return;
@@ -604,6 +648,7 @@ async function renderFrontendWebQr() {
 
 /** 启动页面 Web 服务 */
 export async function startFrontendWeb() {
+    if (!isDesktopRuntime()) return;
     const config = persistFrontendWebConfigFromInputs();
     const host = config.host;
     const portText = config.port;
@@ -613,9 +658,17 @@ export async function startFrontendWeb() {
     }
     const port = parseInt(portText, 10) || 8081;
     try {
+        // 先把访问密码同步给后端（为空时后端会在启动时自动生成并随结果返回）
+        await api.SetFrontendWebPassword(config.password || '');
         const result = await api.StartFrontendWeb(port, host);
         store.frontendWebRunning = !!result.running;
         store.frontendWebURL = result.url || '';
+        // 首次启动自动生成的密码回填到输入框并保存，保证后续启动沿用同一密码
+        if (result.password) {
+            const passwordEl = document.getElementById('frontendWebPassword');
+            if (passwordEl) passwordEl.value = result.password;
+            persistFrontendWebConfigFromInputs();
+        }
         // 状态刷新会同步重新生成二维码（使用实际生效的地址）
         renderFrontendWebStatus();
         if (store.frontendWebRunning) {
@@ -631,6 +684,7 @@ export async function startFrontendWeb() {
 
 /** 停止页面 Web 服务 */
 export async function stopFrontendWeb() {
+    if (!isDesktopRuntime()) return;
     try {
         await api.StopFrontendWeb();
         store.frontendWebRunning = false;
@@ -647,6 +701,8 @@ export async function stopFrontendWeb() {
  *  使用模块级 busy 标记避免连点，不再依赖已删除的工具栏按钮。 */
 let frontendWebToggling = false;
 export async function toggleFrontendWeb() {
+    // Web 端不能启停页面 Web 服务
+    if (!isDesktopRuntime()) return;
     if (frontendWebToggling) return;
     frontendWebToggling = true;
     try {

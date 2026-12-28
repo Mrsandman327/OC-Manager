@@ -26,6 +26,8 @@
     <!-- 主按钮单独一套：改主按钮样式不会影响普通按钮 -->
     <link rel="stylesheet" href="/components/empty/empty.css" />
     <link rel="stylesheet" href="/components/toast/toast.css" />
+    <!-- 页面 Web 服务登录遮罩（仅浏览器/手机访问时显示） -->
+    <link rel="stylesheet" href="/styles/webauth.css" />
 
     <script src="/lib/marked.min.js"></script>
     <script src="/lib/qrcode.min.js"></script>
@@ -895,6 +897,16 @@
                                 <div class="cfg-form-grid">
                                     <div class="field"><label for="frontendWebHost">监听地址</label><oc-input id="frontendWebHost" placeholder="127.0.0.1"></oc-input></div>
                                     <div class="field"><label for="frontendWebPort">监听端口</label><oc-input id="frontendWebPort" type="number" min="1" max="65535" placeholder="8081"></oc-input></div>
+                                    <div class="field" style="grid-column: 1 / -1">
+                                        <label for="frontendWebPassword">访问密码</label>
+                                        <div class="cfg-password-row">
+                                            <oc-input id="frontendWebPassword" type="password" placeholder="留空则启动时自动生成"></oc-input>
+                                            <button class="cfg-eye-btn" type="button" id="btnToggleFrontendWebPwd" title="显示密码" aria-label="显示密码" aria-pressed="false">
+                                                <svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                                <svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.2A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 4"/><path d="M6.6 6.6C3.6 8.5 2 12 2 12s3.5 7 10 7c1.3 0 2.5-.3 3.6-.7"/></svg>
+                                            </button>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div class="cfg-web-status-panel">
                                     <div class="cfg-web-status-info">
@@ -903,7 +915,7 @@
                                             <span class="cfg-web-sub">本地 Web 服务</span>
                                         </div>
                                         <a class="cfg-web-url disabled" id="frontendWebUrl" href="#" target="_blank" rel="noopener noreferrer">--</a>
-                                        <div class="cfg-web-desc">同一网络下的设备可通过上方地址或二维码访问</div>
+                                        <div class="cfg-web-desc">同一网络下的设备可通过上方地址或二维码访问，访问时需要输入访问密码</div>
                                     </div>
                                     <div class="cfg-qr-card">
                                         <div class="frontend-web-qr-box" id="frontendWebQrBox">
@@ -1703,11 +1715,20 @@
         import '/components/select/select.js';
         import '/components/switch/switch.js';
         import '/components/search/search.js';
-        if (new URLSearchParams(window.location.search).get('view') === 'filebrowser') {
-            import('/pages/filebrowser/entry.js').then(function(m) { m.initStandaloneFileBrowser(); });
-        } else {
-            import('/main.js');
-        }
+        // Web 端鉴权门禁：浏览器/手机访问必须先输入访问密码；桌面端（window._wails 存在）
+        // 由本机 Wails WebView 提供页面，不走 HTTP 鉴权，直接进入。
+        (async function startApp() {
+            if (typeof window._wails === 'undefined') {
+                const webauth = await import('/core/webauth.js');
+                const ok = await webauth.ensureWebAuth();
+                if (!ok) return;
+            }
+            if (new URLSearchParams(window.location.search).get('view') === 'filebrowser') {
+                import('/pages/filebrowser/entry.js').then(function(m) { m.initStandaloneFileBrowser(); });
+            } else {
+                import('/main.js');
+            }
+        })();
     </script>
     <!-- ===== 定时任务新建弹窗 ===== -->
     <div class="modal-overlay" id="scheduleModal" style="display:none">

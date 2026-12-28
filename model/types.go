@@ -702,6 +702,9 @@ type WebResult struct {
 	Health  string `json:"health"`
 	Version string `json:"version"`
 	Error   string `json:"error,omitempty"`
+	// Password 仅页面 Web 服务启动时返回当前生效的访问密码（桌面端用于展示/回填）；
+	// 其它场景为空，omitempty 保持原 JSON 结构不变。
+	Password string `json:"password,omitempty"`
 }
 
 // APIResult 是 opencode serve API 的透传结果。

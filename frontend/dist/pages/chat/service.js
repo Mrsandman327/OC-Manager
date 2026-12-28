@@ -744,8 +744,6 @@ export function updateWebUI() {
     const btnRefreshStatus = document.getElementById('btnRefreshStatus');
     const prompt = document.getElementById('ocPrompt');
     const btnAttach = document.getElementById('btnAttachFile');
-    const btnFrontendWeb = document.getElementById('btnFrontendWebConfig');
-    const btnFrontendWebDot = document.getElementById('frontendWebToolbarDot');
 
     if (btnToggle) {
         // 二合一按钮：运行态显示「停止」（danger 样式），停止态显示「启动」（主操作样式）
@@ -783,10 +781,6 @@ export function updateWebUI() {
         btnRefreshStatus.disabled = true;
         prompt.disabled = true;
         btnAttach.disabled = true;
-    }
-    if (btnFrontendWeb && btnFrontendWebDot) {
-        btnFrontendWebDot.classList.toggle('on', store.frontendWebRunning);
-        btnFrontendWebDot.classList.toggle('off', !store.frontendWebRunning);
     }
 }
 

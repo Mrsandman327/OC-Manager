@@ -227,6 +227,16 @@ export function startEventStream() {
             refreshSessionStatusFromActive(store.currentSessionId);
         });
         es.onerror = () => {
+            // SSE 请求拿不到 HTTP 状态码：会话失效（改密码/服务重启/过期）时 /events 返回 401，
+            // EventSource 只会默默重连。这里探测一次登录状态，未登录就通知登录门禁弹出登录界面。
+            fetch('/api/auth/status', { cache: 'no-store' })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((data) => {
+                    if (data && data.authenticated === false) {
+                        window.dispatchEvent(new Event('oc-web-unauthorized'));
+                    }
+                })
+                .catch(() => {});
             if (es.readyState === EventSource.CLOSED) {
                 // 彻底关闭（不再自动重连）：丢弃该客户端，交给兜底逻辑重建 EventSource
                 showThrottledToast('es-closed', '事件流连接已断开，正在重连...', 'error');

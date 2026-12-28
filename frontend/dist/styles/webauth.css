@@ -1,0 +1,88 @@
+/* ============================================================
+   webauth.css — 页面 Web 服务登录遮罩样式
+   仅在浏览器/手机访问时显示（桌面端不会出现）；跟随应用主题变量
+   ============================================================ */
+
+.oc-auth-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--bg-canvas, #111);
+}
+
+.oc-auth-card {
+    width: 100%;
+    max-width: 340px;
+    padding: 28px 24px 24px;
+    border-radius: var(--radius-lg, 12px);
+    border: 1px solid var(--border, #333);
+    background: var(--bg-secondary, #1d1d1f);
+    box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.4));
+}
+
+.oc-auth-brand {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-primary, #fff);
+    text-align: center;
+}
+
+.oc-auth-desc {
+    margin-top: 8px;
+    margin-bottom: 18px;
+    font-size: 13px;
+    color: var(--text-secondary, #999);
+    text-align: center;
+}
+
+.oc-auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.oc-auth-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    font-size: 14px;
+    color: var(--text-primary, #fff);
+    background: var(--bg-input, #2a2a2d);
+    border: 1px solid var(--border, #333);
+    border-radius: var(--radius-sm, 8px);
+    outline: none;
+}
+
+.oc-auth-input:focus {
+    border-color: var(--accent, #4a9eff);
+}
+
+.oc-auth-error {
+    min-height: 18px;
+    font-size: 12px;
+    color: var(--danger, #f55);
+}
+
+.oc-auth-submit {
+    padding: 10px 12px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-on-accent, #fff);
+    background: var(--accent, #4a9eff);
+    border: none;
+    border-radius: var(--radius-sm, 8px);
+    cursor: pointer;
+}
+
+.oc-auth-submit:hover:not(:disabled) {
+    background: var(--accent-hover, #3b8ce8);
+}
+
+.oc-auth-submit:disabled {
+    opacity: 0.6;
+    cursor: default;
+}

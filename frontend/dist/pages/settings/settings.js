@@ -6,7 +6,7 @@
 
 import { getTheme, setTheme } from '../../core/theme.js';
 import { api } from '../../core/apicall.js';
-import { escapeHtml, copyToClipboard, showToast } from '../../core/utils.js';
+import { escapeHtml, copyToClipboard, showToast, isDesktopRuntime, bindOverlayClose } from '../../core/utils.js';
 import { showConfirm } from '../../core/dialog.js';
 import { store } from '../../core/state.js';
 import { loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs } from '../../pages/chat/config.js';
@@ -32,6 +32,8 @@ function renderThemeSelection() {
 }
 
 function switchSection(name) {
+    // Web 端（浏览器/手机访问）不能配置页面 Web 服务，禁止切入该分区
+    if (name === 'web' && !isDesktopRuntime()) name = 'appearance';
     $$('.cfg-nav-item').forEach(item => item.classList.toggle('active', item.dataset.cfgSection === name));
     $$('.cfg-section').forEach(sec => sec.classList.toggle('active', sec.dataset.cfgSection === name));
     const scroll = $('.cfg-scroll');
@@ -251,6 +253,12 @@ export function initConfigPanel() {
     const nav = $('#navConfig');
     if (!overlay || !nav) return;
 
+    // Web 端不能配置页面 Web 服务：隐藏对应的导航项与配置分区
+    if (!isDesktopRuntime()) {
+        $('.cfg-nav-item[data-cfg-section="web"]')?.style.setProperty('display', 'none');
+        $('.cfg-section[data-cfg-section="web"]')?.style.setProperty('display', 'none');
+    }
+
     nav.addEventListener('click', () => openConfigPanel());
     nav.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -260,9 +268,8 @@ export function initConfigPanel() {
     });
 
     $('#cfgClose')?.addEventListener('click', closeConfigPanel);
-    overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) closeConfigPanel();
-    });
+    // 遮罩关闭：必须按下和松开都在遮罩上才关闭，避免在弹窗内按下、拖到外面松开导致误关
+    bindOverlayClose(overlay, closeConfigPanel);
 
     $$('.cfg-nav-item').forEach(item => {
         item.addEventListener('click', () => switchSection(item.dataset.cfgSection));

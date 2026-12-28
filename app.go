@@ -46,6 +46,11 @@ type App struct {
 	// 所以主窗口 Hide/Show 不会自动带上它们。
 	fileBrowserMu   sync.Mutex
 	fileBrowserWins map[*application.WebviewWindow]struct{}
+
+	// 页面 Web 服务访问密码：桌面端设置页保存/修改后写入，启动 Web 服务时使用。
+	// 读写由 webPasswordMu 保护；服务运行中修改会同步生效并使旧会话失效。
+	webPasswordMu sync.Mutex
+	webPassword   string
 }
 
 // NewApp 创建新的 App 实例。
@@ -815,7 +820,31 @@ func (a *App) StartFrontendWeb(port int, hostname string) model.WebResult {
 	if err != nil {
 		return model.WebResult{Error: "加载前端资源失败: " + err.Error()}
 	}
-	return web.StartFrontendWebServer(frontendFS, a, port, hostname)
+	a.webPasswordMu.Lock()
+	password := a.webPassword
+	a.webPasswordMu.Unlock()
+	result := web.StartFrontendWebServer(frontendFS, a, port, hostname, password)
+	// 首次启动密码为空时后端会自动生成；把实际生效的密码回存，保证停止/启动沿用同一个密码
+	if result.Running && result.Password != "" {
+		a.webPasswordMu.Lock()
+		a.webPassword = result.Password
+		a.webPasswordMu.Unlock()
+	}
+	return result
+}
+
+// SetFrontendWebPassword 设置页面 Web 服务的访问密码。
+// 服务未启动时仅保存，下次启动生效；运行中修改会立即生效并清空所有已登录会话。
+// 运行中不允许把密码清空（桌面前端输入框此时已置灰，这里防御直接调用）：保持后端记录与运行中密码一致。
+func (a *App) SetFrontendWebPassword(password string) {
+	pw := strings.TrimSpace(password)
+	if pw == "" && web.FrontendWebRunning() {
+		return
+	}
+	a.webPasswordMu.Lock()
+	a.webPassword = pw
+	a.webPasswordMu.Unlock()
+	web.UpdateFrontendWebPassword(pw)
 }
 
 // StopFrontendWeb 停止页面访问服务。

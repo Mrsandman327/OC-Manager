@@ -85,6 +85,10 @@ const webApi = new Proxy({}, {
             });
             if (!resp.ok) {
                 const err = await resp.json().catch(() => null);
+                // 401：未登录或会话过期 → 通知登录门禁（webauth.js）重新显示登录界面
+                if (resp.status === 401) {
+                    window.dispatchEvent(new Event('oc-web-unauthorized'));
+                }
                 throw new Error((err && (err.error || err.message)) || ('HTTP ' + resp.status));
             }
             return await resp.json();

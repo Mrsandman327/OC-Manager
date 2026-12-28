@@ -43,7 +43,7 @@ var (
 	sseHeartbeatInterval = 15 * time.Second
 )
 
-func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int, hostname string) model.WebResult {
+func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int, hostname string, password string) model.WebResult {
 	if hostname == "" {
 		hostname = frontendLastHost
 	}
@@ -53,7 +53,8 @@ func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int
 
 	frontendWebMu.Lock()
 	if frontendCurrent != nil {
-		result := model.WebResult{Running: true, Success: true, URL: frontendCurrent.url, Health: "在线"}
+		// 已在运行：返回当前地址与当前访问密码（便于桌面端刷新显示，不重置会话）
+		result := model.WebResult{Running: true, Success: true, URL: frontendCurrent.url, Health: "在线", Password: currentWebPassword()}
 		frontendWebMu.Unlock()
 		return result
 	}
@@ -64,6 +65,12 @@ func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return model.WebResult{Error: fmt.Sprintf("启动页面 Web 服务失败: %v", err)}
+	}
+	// 监听成功后初始化鉴权：密码为空则自动生成；同时清空旧会话，要求所有设备重新登录。
+	actualPassword, authErr := startWebAuth(password)
+	if authErr != nil {
+		_ = listener.Close()
+		return model.WebResult{Error: fmt.Sprintf("初始化 Web 服务访问密码失败: %v", authErr)}
 	}
 	actualPort := listener.Addr().(*net.TCPAddr).Port
 	url := fmt.Sprintf("http://%s:%d", hostname, actualPort)
@@ -85,7 +92,14 @@ func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int
 		frontendWebMu.Unlock()
 	}()
 
-	return model.WebResult{Running: true, Success: true, URL: url, Health: "在线"}
+	return model.WebResult{Running: true, Success: true, URL: url, Health: "在线", Password: actualPassword}
+}
+
+// FrontendWebRunning 返回页面 Web 服务当前是否正在运行（桌面端用于判断能否修改配置/密码）。
+func FrontendWebRunning() bool {
+	frontendWebMu.Lock()
+	defer frontendWebMu.Unlock()
+	return frontendCurrent != nil
 }
 
 func StopFrontendWebServer() model.WebResult {
@@ -93,6 +107,8 @@ func StopFrontendWebServer() model.WebResult {
 	sess := frontendCurrent
 	frontendCurrent = nil
 	frontendWebMu.Unlock()
+	// 停止服务后清空所有登录会话，下次启动需要重新输入密码
+	stopWebAuth()
 	if sess == nil {
 		return model.WebResult{Success: true, URL: fmt.Sprintf("http://%s:%d", frontendLastHost, frontendLastPort), Health: "离线"}
 	}
@@ -191,18 +207,39 @@ type frontendWebHandler struct {
 func newFrontendWebHandler(frontendFS fs.FS, bridge FrontendWebBridge) http.Handler {
 	h := &frontendWebHandler{bridge: bridge, fs: frontendFS}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/app-call", h.handleAppCall)
-	mux.HandleFunc("/events", h.handleEvents)
-	// 原始文件读取：支持 Range，供视频/音频预览边下边播。
-	mux.HandleFunc("/files/raw", filebrowser.ServeRawFile)
+	// 鉴权接口：登录页需要访问，不能要求已登录
+	mux.HandleFunc("/api/auth/status", handleAuthStatus)
+	mux.HandleFunc("/api/auth/login", handleAuthLogin)
+	mux.HandleFunc("/api/auth/logout", handleAuthLogout)
+	// 业务接口：必须已登录（会话 Cookie 校验通过）
+	mux.HandleFunc("/api/app-call", requireAuth(h.handleAppCall))
+	mux.HandleFunc("/events", requireAuth(h.handleEvents))
+	// 原始文件读取：支持 Range，供视频/音频预览边下边播（同样要求已登录）。
+	mux.HandleFunc("/files/raw", requireAuth(filebrowser.ServeRawFile))
+	// 页面与静态资源无需登录：前端加载后再显示登录界面并拦截业务请求
 	mux.Handle("/", http.FileServer(http.FS(frontendFS)))
 	return mux
+}
+
+// webForbiddenMethods 是 Web 端（浏览器/手机页面）禁止调用的后端方法。
+// 这些方法用于配置页面 Web 服务本身（启停、状态、访问密码），只允许桌面端通过 Wails 绑定操作；
+// 否则浏览器端直接构造 /api/app-call 请求就能停掉服务或改密码，把自己锁在外面。
+var webForbiddenMethods = map[string]bool{
+	"StartFrontendWeb":       true,
+	"StopFrontendWeb":        true,
+	"GetFrontendWebStatus":   true,
+	"SetFrontendWebPassword": true,
 }
 
 func (h *frontendWebHandler) handleAppCall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
 	var payload struct{ Method string `json:"method"`; Args []json.RawMessage `json:"args"` }
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil { http.Error(w, fmt.Sprintf("bad request: %v", err), http.StatusBadRequest); return }
+	// Web 端禁止配置页面 Web 服务本身（启停/状态/密码），只允许桌面端操作
+	if webForbiddenMethods[payload.Method] {
+		authWriteJSON(w, http.StatusForbidden, map[string]string{"error": "该操作仅支持在桌面端执行"})
+		return
+	}
 	result, err := h.bridge.AppCall(payload.Method, payload.Args)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if err != nil { w.WriteHeader(http.StatusBadRequest); _ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()}); return }

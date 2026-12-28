@@ -68,6 +68,14 @@ input:disabled {
     cursor: not-allowed;
 }
 
+/* 隐藏 Edge / WebView2 原生的密码明文按钮（::-ms-reveal）：
+   其显示时机由浏览器控制（程序预填值的密码框即使输入也不出现，空框输入时又会出现），
+   表现不一致；统一改由页面自己的眼睛按钮（cfg-eye-btn）控制显示明文。 */
+input::-ms-reveal,
+input::-ms-clear {
+    display: none;
+}
+
 /* 小号档位：26px，用于工具栏/表格内 */
 :host([size="sm"]) input {
     height: var(--oc-input-h, 26px);

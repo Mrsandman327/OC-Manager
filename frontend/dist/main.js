@@ -32,8 +32,8 @@ import {
 } from './pages/chat/mobile.js';
 import {
     applyProxyConfig, updateProxyPreview, addUserEnvRow,
-    copyFrontendWebUrl, persistFrontendWebConfigFromInputs, loadFrontendWebConfigToInputs,
-    checkFrontendWebStatus, ensureLanIPv4,
+    copyFrontendWebUrl, persistFrontendWebConfigFromInputs, persistFrontendWebPasswordFromInput,
+    loadFrontendWebConfigToInputs, checkFrontendWebStatus, ensureLanIPv4,
 } from './pages/chat/config.js';
 import {
     toggleWeb, checkWebStatus, loadServiceStatus, launchTerminal,
@@ -134,6 +134,8 @@ function initMain() {
             el.addEventListener('change', persistFrontendWebConfigFromInputs);
         }
     });
+    // 访问密码：失焦/回车时保存并通知后端（运行中修改立即生效并让旧会话失效）
+    document.getElementById('frontendWebPassword')?.addEventListener('change', persistFrontendWebPasswordFromInput);
     document.getElementById('btnWtOpen').addEventListener('click', launchTerminal);
     document.getElementById('btnRefreshTree').addEventListener('click', refreshTree);
     document.getElementById('btnNewSession').addEventListener('click', createNewSession);
