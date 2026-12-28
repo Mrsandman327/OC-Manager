@@ -1476,7 +1476,7 @@ export function renderQuestionTool(part) {
             if (custom.trim()) return [custom.trim()];
             return [];
         });
-        answerQuestion(all);
+        answerQuestion(all, part.sessionID);
     };
 
     const body = document.createElement('div');
@@ -2236,17 +2236,25 @@ export function renderEditDiff(part, tool) {
 /**
  * 提交 Question 工具的回答。
  * 多问题场景：answers 为按问题顺序的二维数组（每个问题一个 string[]）。
+ * @param {Array} answers 答案（字符串或多问题二维数组）
+ * @param {string} [sessionId] 问题所属会话；子任务详情弹窗等非当前会话渲染的卡片
+ *   必须传 part.sessionID，否则会用父会话 ID 查表单导致「未找到该会话的待回答表单」
  */
-export async function answerQuestion(answers) {
-    if (!store.currentSessionId) return;
+export async function answerQuestion(answers, sessionId) {
+    const sid = sessionId || store.currentSessionId;
+    if (!sid) return;
     store.questionCustomInput = '';
-    const input = document.getElementById('ocPrompt');
+    // 只有当前会话的卡片才操作主输入框（回填/聚焦）；子任务详情弹窗里的卡片
+    // 不应抢主会话输入框的焦点
+    const input = (!sessionId || sid === store.currentSessionId)
+        ? document.getElementById('ocPrompt')
+        : null;
     try {
         // 兼容单值：传字符串时转成单问题单答案
         const answersArr = Array.isArray(answers)
             ? answers
             : [[answers]];
-        const result = await api.AnswerQuestion(store.currentSessionId, answersArr);
+        const result = await api.AnswerQuestion(sid, answersArr);
         if (result && result.success) {
             showToast('已回答', 'success');
             if (input) input.value = '';

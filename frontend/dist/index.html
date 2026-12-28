@@ -325,6 +325,25 @@
                                     <oc-button variant="secondary" size="sm" id="btnPermOnce">允许一次</oc-button>
                                 </div>
                             </div>
+                            <!-- 子任务提问弹层：复用权限弹层的位置与外壳样式，由 subtask-question.js 驱动 -->
+                            <div class="oc-permission-pop oc-question-pop" id="questionModal" style="display:none">
+                                <div class="oc-permission-body oc-qpop-body">
+                                    <div class="oc-permission-title">
+                                        <span class="oc-permission-icon oc-qpop-icon"><svg class="i" aria-hidden="true"><use href="#i-help"></use></svg></span>
+                                        <span id="questionTitleText">需要回答</span>
+                                    </div>
+                                    <div class="oc-permission-desc oc-qpop-sub">
+                                        <span class="oc-qpop-tag" id="questionTag">子任务提问</span>
+                                        <span id="questionFormTitle"></span>
+                                    </div>
+                                    <div class="oc-qpop-fields" id="questionFields"></div>
+                                </div>
+                                <div class="oc-permission-actions">
+                                    <span class="oc-qpop-hint" id="questionHint"></span>
+                                    <oc-button variant="secondary" size="sm" id="btnQuestionSkip">跳过</oc-button>
+                                    <oc-button variant="primary" size="sm" id="btnQuestionSubmit">提交</oc-button>
+                                </div>
+                            </div>
                             <div class="oc-input-wrap">
                                 <!-- 知识库引用区：textarea 内无法渲染胶囊，故引用以胶囊形式独立放在输入框上方 -->
                                 <div class="oc-refs hidden" id="ocRefs"></div>

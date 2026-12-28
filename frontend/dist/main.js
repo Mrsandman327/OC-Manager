@@ -41,6 +41,7 @@ import {
 import { refreshTree, createNewSession } from './pages/chat/tree.js';
 import { updateSendButton, scrollMessagesToBottom, updateScrollBottomButton } from './pages/chat/render.js';
 import { respondPermission } from './pages/chat/permission.js';
+import { submitQuestion, skipQuestion } from './pages/chat/subtask-question.js';
 import {
     sendPrompt, abortSession, addAttachment, addPathAttachments, refreshCurrentSession,
     initTreePanelResize, loadTreePanelWidth, applyTreePanelWidth,
@@ -206,6 +207,9 @@ function initMain() {
     document.getElementById('btnPermReject').addEventListener('click', () => respondPermission('reject'));
     document.getElementById('btnPermOnce').addEventListener('click', () => respondPermission('once'));
     document.getElementById('btnPermAlways').addEventListener('click', () => respondPermission('always'));
+    // 子任务提问弹窗按钮
+    document.getElementById('btnQuestionSubmit')?.addEventListener('click', submitQuestion);
+    document.getElementById('btnQuestionSkip')?.addEventListener('click', skipQuestion);
     document.getElementById('btnToggleSessions').addEventListener('click', toggleSessions);
     document.getElementById('btnToggleSidepanel').addEventListener('click', toggleSidepanel);
     document.getElementById('btnScrollBottom').addEventListener('click', scrollMessagesToBottom);

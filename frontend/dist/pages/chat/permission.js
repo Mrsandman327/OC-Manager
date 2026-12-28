@@ -200,6 +200,8 @@ function showNextPermission() {
     const alwaysBtn = document.getElementById('btnPermAlways');
     if (alwaysBtn) alwaysBtn.style.display = req.required ? 'none' : '';
     modal.style.display = 'flex';
+    // 通知提问弹窗让位：两者都在输入区上方，同一位置一次只显示一个浮层
+    document.dispatchEvent(new CustomEvent('oc-permission-shown'));
 }
 
 /**
@@ -248,4 +250,6 @@ export function closePermissionModal(requestID) {
     currentPermission = null;
     const modal = document.getElementById('permissionModal');
     if (modal) modal.style.display = 'none';
+    // 通知提问弹窗恢复显示（若队列里有待回答的提问）
+    document.dispatchEvent(new CustomEvent('oc-permission-hidden'));
 }

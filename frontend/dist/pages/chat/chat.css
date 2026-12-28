@@ -1259,6 +1259,52 @@ button.oc-head-icon-btn svg {
     flex-shrink: 0;
 }
 
+/* ===== 子任务提问弹窗（复用 .oc-permission-pop 外壳，字段区用单独的 oc-qpop-* 样式） ===== */
+.oc-question-pop .oc-qpop-body { min-width: 0; }
+.oc-qpop-icon { color: var(--accent); }
+.oc-qpop-sub { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.oc-qpop-tag {
+    display: inline-block; padding: 1px 6px; border-radius: 4px;
+    background: var(--accent-ghost); color: var(--accent);
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.2px;
+}
+.oc-qpop-tag.plain { background: var(--bg-secondary); color: var(--text-muted); }
+.oc-qpop-fields {
+    display: flex; flex-direction: column; gap: 12px;
+    max-height: 280px; overflow-y: auto; padding-right: 2px;
+}
+.oc-qpop-field { display: flex; flex-direction: column; gap: 6px; }
+.oc-qpop-field-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.oc-qpop-req { color: var(--danger); margin-left: 2px; }
+.oc-qpop-desc { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+.oc-qpop-options { display: flex; flex-direction: column; gap: 5px; }
+.oc-qpop-opt {
+    display: flex; flex-direction: column; align-items: flex-start;
+    width: 100%; padding: 7px 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-input); color: var(--text-primary);
+    cursor: pointer; text-align: left; font-size: 12.5px;
+    transition: border-color 0.15s, background 0.15s;
+}
+.oc-qpop-opt:hover { border-color: var(--accent); background: var(--accent-ghost); }
+.oc-qpop-opt.selected { border-color: var(--accent); background: var(--accent-ghost); box-shadow: inset 0 0 0 1px var(--accent); }
+.oc-qpop-opt.invalid { border-color: var(--danger); }
+.oc-qpop-opt-label { font-weight: 600; }
+.oc-qpop-opt-desc { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; line-height: 1.4; }
+.oc-qpop-input {
+    width: 100%; height: 30px; padding: 0 9px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-input); color: var(--text-primary);
+    font-size: 12.5px; outline: none;
+    transition: border-color 0.15s ease;
+}
+.oc-qpop-input:focus { border-color: var(--accent); }
+.oc-qpop-input.invalid { border-color: var(--danger); }
+.oc-qpop-err { color: var(--danger); font-size: 10.5px; line-height: 1.4; }
+.oc-qpop-err:empty { display: none; }
+.oc-qpop-hint { font-size: 11px; color: var(--text-muted); margin-right: auto; }
+.oc-qpop-hint.error { color: var(--danger); }
+
 .oc-input-bar {
     position: relative;
     /* 整块输入区做成一张圆角卡片：模型行 / 输入框 / 附件与发送三行都装在里面。

@@ -17,6 +17,7 @@ import { setSessionStatus, isBusyStatus } from './render.js';
 import { scheduleRenderCachedMessages, upsertMessage, upsertPart, applyPartDelta, removePart, removeMessage } from './cache.js';
 import { scheduleSubtaskExtraction, scheduleSubtaskActivityRefresh } from './sidepanel.js';
 import { showPermissionRequest, closePermissionModal, isOpenOrSubtask } from './permission.js';
+import { enqueueSubtaskQuestion, closeSubtaskQuestion } from './subtask-question.js';
 import { adaptEvent, normalizeStatuses } from '../../core/v2compat.js';
 
 // ============================
@@ -387,10 +388,30 @@ export function handleOcEvent(event) {
         }
     }
 
-    // 会话表单取消（2.4.5）：OC Manager 目前没有表单弹窗，这里只做兜底清理，
-    // 避免以后接入表单后，会话被删除/移动留下打不开的交互。
-    if ((type === 'form.cancelled' || type === 'form.canceled') && (props.requestID || props.id)) {
-        closePermissionModal(props.requestID || props.id);
+    // 会话表单（v2 form 协议，question 工具）：当前会话的提问由会话区 question 卡片展示；
+    // 子任务/后台会话的提问由输入区上方的提问弹窗（subtask-question.js）承载
+    // （子会话消息 part 事件被缓存策略过滤，卡片拿不到数据，只能靠 form 事件驱动弹窗）。
+    if (type === 'form.created') {
+        // 事件 data 形态：{form: {id, sessionID, title, fields}}；兼容直接把 form 字段放在 props 的形态
+        // catch 兜底：避免内部异常变成未处理的 Promise 拒绝
+        void enqueueSubtaskQuestion(props && (props.form || props)).catch(function () { /* 忽略 */ });
+        return;
+    }
+    if (type === 'form.replied') {
+        // v2 的 form.replied 事件必带表单 id；无 id 时忽略
+        const formID = props && (props.id || props.formID || props.requestID);
+        if (!formID) return;
+        closeSubtaskQuestion(formID);
+        return;
+    }
+    if (type === 'form.cancelled' || type === 'form.canceled') {
+        // v2 的 form.cancelled 事件必带表单 id；无 id 时忽略，避免把 undefined 传进关闭函数
+        const formID = props && (props.id || props.formID || props.requestID);
+        if (!formID) return;
+        closeSubtaskQuestion(formID);
+        // 保留原兜底：避免异常路径在权限弹窗里残留（form id 与权限 id 不同，无匹配时为 no-op）
+        closePermissionModal(formID);
+        return;
     }
 
     if (type === 'session.error' && eventSid && props.error) {
