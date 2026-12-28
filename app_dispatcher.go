@@ -590,6 +590,14 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 			return nil, err
 		}
 		return a.KnowledgeConvert(req)
+	case "GetStorageUsage":
+		return a.GetStorageUsage(), nil
+	case "ClearStorage":
+		var keys []string
+		if err := decodeArgs(args, &keys); err != nil {
+			return nil, err
+		}
+		return a.ClearStorage(keys)
 	default:
 		return nil, fmt.Errorf("unsupported method: %s", method)
 	}
