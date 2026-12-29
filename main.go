@@ -2,12 +2,15 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"oc-manager/internal/logger"
 	"oc-manager/internal/portable"
+	"oc-manager/internal/versionutil"
 	"oc-manager/service/filebrowser"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -18,6 +21,14 @@ import (
 var assets embed.FS
 
 func main() {
+	// --version：输出纯版本号后立即退出（供客户端自动更新下载后校验 / 替换脚本校验）。
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--version", "-version", "-v":
+			fmt.Println(versionutil.Normalize(appVersion))
+			return
+		}
+	}
 	logger.CreateSysLog()
 	defer logger.Log.Close()
 
@@ -77,15 +88,15 @@ func main() {
 	// 窗口创建前 app.Screen 的缓存不可靠（GetPrimary 可能为 nil），
 	// 且 Windows 的 WorkArea 是物理像素，直接用会按缩放倍数放大。
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "OC Manager",
-		Width:            1024,
-		Height:           640,
-		MinWidth:         960,
-		MinHeight:        560,
-		BackgroundColour: application.NewRGB(255, 255, 255),
-		URL:              "/",
+		Title:              "OC Manager",
+		Width:              1024,
+		Height:             640,
+		MinWidth:           960,
+		MinHeight:          560,
+		BackgroundColour:   application.NewRGB(255, 255, 255),
+		URL:                "/",
 		ZoomControlEnabled: true,
-		InitialPosition:  application.WindowCentered,
+		InitialPosition:    application.WindowCentered,
 		// 调试版 DevTools 快捷键：Wails 默认不会自动绑定 F12。
 		// 生产构建中 OpenDevTools 是空实现，不会打开 DevTools，只会拦截这两个组合键。
 		KeyBindings: map[string]func(window application.Window){

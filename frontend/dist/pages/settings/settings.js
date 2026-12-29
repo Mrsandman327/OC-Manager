@@ -8,10 +8,11 @@ import { getTheme, setTheme } from '../../core/theme.js';
 import { api } from '../../core/apicall.js';
 import { escapeHtml, copyToClipboard, showToast, isDesktopRuntime, bindOverlayClose } from '../../core/utils.js';
 import { showConfirm } from '../../core/dialog.js';
+import { buttonHtml } from '../../components/button/button.js';
 import { store } from '../../core/state.js';
 import {
     loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs,
-    checkRemoteAccessStatus, toggleRemoteAccess, resetRemoteAccess,
+    checkRemoteAccessStatus, toggleRemoteAccess, resetRemoteAccess, getNetworkConfig,
 } from '../../pages/chat/config.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -54,6 +55,7 @@ function switchSection(name) {
         loadConfigCommands();
     } else if (name === 'about') {
         loadAboutVersion();
+        loadAppUpdateStatus();
     } else if (name === 'storage') {
         loadStorageUsage();
     }
@@ -119,6 +121,282 @@ async function loadAboutVersion() {
         // 保留 HTML 中的兜底版本号
     } finally {
         aboutVersionLoading = false;
+    }
+}
+
+// ============================
+// OC Manager 客户端更新（GitHub Releases 公开仓库）
+// ============================
+// 流程：
+//   检查更新 → 发现新版本 → 后台下载（轮询进度）→ 已就绪 → 立即重启更新：
+//   后端生成替换脚本并退出进程，脚本等进程退出后替换可执行文件并启动新版本。
+// 仅重启 OC Manager 进程，独立运行的 OpenCode 服务不受影响，新实例会自动重连。
+
+let appUpdateTimer = null;       // 下载中轮询定时器（单例，进入关于页/取消时清理）
+let appUpdateSpeedText = '';     // 最近一次估算的下载速度文案
+let appUpdateLastSample = { bytes: 0, ts: 0 }; // 速度采样（上次字节数 + 时间戳）
+let appUpdateFoundInfo = null;   // 最近一次检查到的新版本信息（切分区回来时重新展示横幅）
+
+function appUpdateBannerEl() {
+    return $('#appUpdateBanner');
+}
+
+/** 更新错误文案兜底精简：压缩空白并截断到 120 字，避免超长内容撑破横幅 */
+function shortAppUpdateError(msg) {
+    const text = String(msg || '未知错误').replace(/\s+/g, ' ').trim();
+    return text.length > 120 ? text.slice(0, 120) + '…' : text;
+}
+
+/** 字节数 → 可读 MB 文案 */
+function mbText(bytes) {
+    if (!bytes || bytes <= 0) return '0 MB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function stopAppUpdatePolling() {
+    if (appUpdateTimer) {
+        clearTimeout(appUpdateTimer);
+        appUpdateTimer = null;
+    }
+}
+
+/** 「检查更新」按钮忙碌态（oc-button 支持 disabled 属性与 light DOM 文本替换） */
+function setCheckAppUpdateBusy(busy) {
+    const btn = $('#btnCheckAppUpdate');
+    if (!btn) return;
+    btn.disabled = busy;
+    btn.textContent = busy ? '检测中…' : '检查更新';
+}
+
+function hideAppUpdateBanner() {
+    const el = appUpdateBannerEl();
+    if (!el) return;
+    el.style.display = 'none';
+    el.innerHTML = '';
+    delete el.dataset.kind;
+}
+
+function bindAppUpdateBtn(id, fn) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', fn);
+}
+
+/** 用最近两次采样估算下载速度（同一轮下载内累积） */
+function calcAppUpdateSpeed(downloaded) {
+    const now = Date.now();
+    const last = appUpdateLastSample;
+    if (last.ts > 0 && now > last.ts && downloaded >= last.bytes) {
+        const bps = (downloaded - last.bytes) / ((now - last.ts) / 1000);
+        if (bps > 0) appUpdateSpeedText = mbText(bps) + '/s';
+    }
+    appUpdateLastSample = { bytes: downloaded, ts: now };
+}
+
+/** 仅刷新下载进度数字（不重建整个横幅，避免闪烁） */
+function updateAppDownloadNumbers(data) {
+    const downloaded = data.downloaded || 0;
+    const total = data.total || 0;
+    const pctEl = document.getElementById('appUpdateDlPct');
+    const fillEl = document.getElementById('appUpdateDlFill');
+    const sizeEl = document.getElementById('appUpdateDlSize');
+    const speedEl = document.getElementById('appUpdateDlSpeed');
+    if (total > 0) {
+        const pct = Math.min(100, Math.floor(downloaded / total * 100));
+        if (pctEl) pctEl.textContent = ' … ' + pct + '%';
+        if (fillEl) fillEl.style.width = pct + '%';
+        if (sizeEl) sizeEl.textContent = mbText(downloaded) + ' / ' + mbText(total);
+    } else {
+        // 服务端/代理未给 Content-Length 时只显示已下载量，不显示错误的 0%
+        if (pctEl) pctEl.textContent = ' …';
+        if (fillEl) fillEl.style.width = '0%';
+        if (sizeEl) sizeEl.textContent = '已下载 ' + mbText(downloaded);
+    }
+    if (speedEl && appUpdateSpeedText) speedEl.textContent = appUpdateSpeedText;
+}
+
+/** 渲染客户端更新横幅（复用服务面板 opencode 更新的 .oc-update-banner 样式） */
+function renderAppUpdateBanner(kind, data) {
+    const el = appUpdateBannerEl();
+    if (!el) return;
+    data = data || {};
+    if (kind === 'hidden') {
+        hideAppUpdateBanner();
+        return;
+    }
+    el.style.display = 'block';
+    const ver = '<b class="oc-update-ver">v' + escapeHtml(data.version || '') + '</b>';
+    // 下载中同状态只做增量更新（整块重建会闪烁）
+    if (el.dataset.kind === kind && kind === 'downloading') {
+        updateAppDownloadNumbers(data);
+        return;
+    }
+    el.dataset.kind = kind;
+    if (kind === 'found') {
+        el.className = 'oc-update-banner found';
+        el.innerHTML = '<div class="oc-update-line1"><span class="oc-update-ic"><svg class="i" aria-hidden="true"><use href="#i-sparkle"></use></svg></span>'
+            + '<span class="oc-update-grow">发现新版本 ' + ver + '</span>'
+            + buttonHtml({ label: '后台下载', className: 'oc-update-btn', id: 'appUpdateDownloadBtn', variant: 'primary' }) + '</div>'
+            + (data.notes
+                ? '<div class="oc-update-line2">' + escapeHtml(String(data.notes).slice(0, 300)) + '</div>'
+                : '<div class="oc-update-line2">下载完成后可选择立即重启更新。</div>');
+        bindAppUpdateBtn('appUpdateDownloadBtn', function () { startAppUpdateDownload(data.version); });
+        return;
+    }
+    if (kind === 'downloading') {
+        el.className = 'oc-update-banner downloading';
+        el.innerHTML = '<div class="oc-update-line1">'
+            + '<span class="oc-update-grow">正在后台下载 ' + ver + '<span id="appUpdateDlPct"> … 0%</span></span>'
+            + '<a href="javascript:void(0)" class="oc-version-check-btn" id="appUpdateCancelBtn">取消下载</a></div>'
+            + '<div class="oc-update-mini-bar"><div class="oc-update-mini-fill" id="appUpdateDlFill" style="width:0%"></div></div>'
+            + '<div class="oc-update-meta"><span id="appUpdateDlSize">0 MB / 0 MB</span><span id="appUpdateDlSpeed"></span></div>'
+            + '<div class="oc-update-line2">可以继续使用其他功能，下载完成后会通知你。</div>';
+        bindAppUpdateBtn('appUpdateCancelBtn', cancelAppUpdateDownload);
+        updateAppDownloadNumbers(data);
+        return;
+    }
+    if (kind === 'ready') {
+        el.className = 'oc-update-banner ready';
+        el.innerHTML = '<div class="oc-update-line1"><span class="oc-update-ic ok"><svg class="i" aria-hidden="true"><use href="#i-check"></use></svg></span>'
+            + '<span class="oc-update-grow">' + ver + ' 已下载并准备就绪</span>'
+            + buttonHtml({ label: '立即重启更新', className: 'oc-update-btn', id: 'appUpdateApplyBtn', variant: 'primary' }) + '</div>'
+            + '<div class="oc-update-line2">将重启 OC Manager 完成更新（约几秒）；正在运行的 OpenCode 服务不受影响。</div>';
+        bindAppUpdateBtn('appUpdateApplyBtn', applyAppUpdate);
+        return;
+    }
+    if (kind === 'failed') {
+        el.className = 'oc-update-banner failed';
+        el.innerHTML = '<div class="oc-update-line1"><span class="oc-update-ic err"><svg class="i" aria-hidden="true"><use href="#i-alert"></use></svg></span>'
+            + '<span class="oc-update-grow">更新失败：' + escapeHtml(shortAppUpdateError(data.error)) + '</span></div>';
+        return;
+    }
+    if (kind === 'restarting') {
+        el.className = 'oc-update-banner downloading';
+        el.innerHTML = '<div class="oc-update-line1"><span class="oc-update-grow">正在重启更新' + (data.version ? ' ' + ver : '') + '…</span></div>'
+            + '<div class="oc-update-line2">OC Manager 即将自动重启完成更新，页面会短暂断开。</div>';
+        return;
+    }
+}
+
+/** 按后端状态切换横幅/轮询：downloading 继续轮询，就绪/失败/重启中停止轮询 */
+function handleAppUpdateStatus(st) {
+    st = st || {};
+    const phase = st.phase || 'idle';
+    if (phase === 'downloading') {
+        calcAppUpdateSpeed(st.downloaded || 0);
+        renderAppUpdateBanner('downloading', st);
+        stopAppUpdatePolling();
+        appUpdateTimer = setTimeout(pollAppUpdateOnce, 800);
+        return;
+    }
+    stopAppUpdatePolling();
+    if (phase === 'ready') {
+        renderAppUpdateBanner('ready', st);
+    } else if (phase === 'failed') {
+        renderAppUpdateBanner('failed', st);
+    } else if (phase === 'applying' || phase === 'restarting') {
+        renderAppUpdateBanner('restarting', st);
+    } else if (appUpdateFoundInfo) {
+        // 后端空闲但前端记得刚查到的新版本（例如切到别的分区再回来）：恢复“发现新版本”横幅
+        renderAppUpdateBanner('found', appUpdateFoundInfo);
+    } else {
+        hideAppUpdateBanner();
+    }
+}
+
+async function pollAppUpdateOnce() {
+    appUpdateTimer = null;
+    let st = null;
+    try {
+        st = await api.GetAppUpdateStatus();
+    } catch (_) {
+        // 重启过程中连接断开：停止轮询（刷新页面后重新进入关于页会恢复状态）
+        return;
+    }
+    handleAppUpdateStatus(st);
+}
+
+/** 进入关于分区时恢复更新状态（下载中继续轮询；就绪/失败展示横幅） */
+async function loadAppUpdateStatus() {
+    let st = null;
+    try {
+        st = await api.GetAppUpdateStatus();
+    } catch (_) {
+        return;
+    }
+    handleAppUpdateStatus(st);
+}
+
+async function checkAppUpdate() {
+    setCheckAppUpdateBusy(true);
+    try {
+        const res = (await api.CheckAppUpdate(getNetworkConfig())) || {};
+        if (res.error) {
+            showToast(shortAppUpdateError(res.error), 'error');
+            return;
+        }
+        if (res.isLatest) {
+            appUpdateFoundInfo = null;
+            showToast('已是最新版本', 'success');
+            hideAppUpdateBanner();
+            return;
+        }
+        if (!res.latestVersion) {
+            showToast('版本检测失败', 'error');
+            return;
+        }
+        appUpdateFoundInfo = { version: res.latestVersion, notes: res.notes || '' };
+        renderAppUpdateBanner('found', appUpdateFoundInfo);
+    } catch (_) {
+        showToast('版本检测失败', 'error');
+    } finally {
+        setCheckAppUpdateBusy(false);
+    }
+}
+
+async function startAppUpdateDownload(version) {
+    if (!version) return;
+    appUpdateLastSample = { bytes: 0, ts: 0 };
+    appUpdateSpeedText = '';
+    let st = null;
+    try {
+        st = await api.StartAppUpdate(version, getNetworkConfig());
+    } catch (_) {
+        showToast('启动下载失败', 'error');
+        return;
+    }
+    handleAppUpdateStatus(st);
+}
+
+async function cancelAppUpdateDownload() {
+    stopAppUpdatePolling();
+    try {
+        await api.CancelAppUpdate();
+    } catch (_) { /* 忽略取消失败 */ }
+    hideAppUpdateBanner();
+}
+
+async function applyAppUpdate() {
+    stopAppUpdatePolling();
+    // 先展示“重启中”，后端返回失败时再覆盖为失败横幅；
+    // Web 端重启瞬间请求可能被断开，catch 属正常现象。
+    renderAppUpdateBanner('restarting', {});
+    try {
+        const st = await api.ApplyAppUpdate();
+        if (st && st.phase === 'failed') {
+            renderAppUpdateBanner('failed', st);
+            return;
+        }
+        if (st && st.phase === 'restarting') {
+            renderAppUpdateBanner('restarting', st);
+            if (!isDesktopRuntime()) {
+                showToast('正在重启更新；若通过浏览器访问，重启后请在桌面端重新开启 Web 服务', 'info');
+            }
+        }
+    } catch (_) {
+        // Web 端重启时连接断开，保留“重启中”提示并告知如何恢复浏览器访问
+        if (!isDesktopRuntime()) {
+            showToast('正在重启更新；若通过浏览器访问，重启后请在桌面端重新开启 Web 服务', 'info');
+        }
     }
 }
 
@@ -272,6 +550,7 @@ export function initConfigPanel() {
     });
 
     $('#cfgClose')?.addEventListener('click', closeConfigPanel);
+    $('#btnCheckAppUpdate')?.addEventListener('click', checkAppUpdate);
     // 遮罩关闭：必须按下和松开都在遮罩上才关闭，避免在弹窗内按下、拖到外面松开导致误关
     bindOverlayClose(overlay, closeConfigPanel);
 

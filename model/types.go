@@ -760,6 +760,37 @@ type UpdateStatus struct {
 	ServiceTouched bool `json:"serviceTouched,omitempty"`
 }
 
+// AppVersionCheckResult 描述 OC Manager 客户端检查更新的结果。
+type AppVersionCheckResult struct {
+	CurrentVersion string `json:"currentVersion"`
+	LatestVersion  string `json:"latestVersion,omitempty"`
+	IsLatest       bool   `json:"isLatest"`
+	Notes          string `json:"notes,omitempty"`
+	AssetName      string `json:"assetName,omitempty"`
+	Error          string `json:"error,omitempty"`
+}
+
+// OC Manager 客户端更新阶段（AppUpdateStatus.Phase）。
+const (
+	AppUpdatePhaseIdle        = "idle"        // 空闲
+	AppUpdatePhaseDownloading = "downloading" // 后台下载中
+	AppUpdatePhaseReady       = "ready"       // 已下载并校验就绪，等待应用
+	AppUpdatePhaseApplying    = "applying"    // 正在应用更新
+	AppUpdatePhaseRestarting  = "restarting"  // 正在重启更新（脚本将替换并启动新版本）
+	AppUpdatePhaseFailed      = "failed"      // 失败（可重试）
+	AppUpdatePhaseDone        = "done"        // 更新完成
+)
+
+// AppUpdateStatus 描述一次 OC Manager 客户端更新任务的状态。
+type AppUpdateStatus struct {
+	Phase      string `json:"phase"`
+	Version    string `json:"version,omitempty"`
+	Downloaded int64  `json:"downloaded"`
+	Total      int64  `json:"total"`
+	Error      string `json:"error,omitempty"`
+	Notes      string `json:"notes,omitempty"`
+}
+
 // SelectedFile 是原生文件对话框选出的文件信息，供输入区路径附件（file: URL）使用。
 // 只把路径交给 opencode 服务端读文件，不把文件内容编码进请求。
 type SelectedFile struct {

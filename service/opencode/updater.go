@@ -28,7 +28,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +35,7 @@ import (
 	"oc-manager/internal/executil"
 	"oc-manager/internal/portable"
 	"oc-manager/internal/sysproxy"
+	"oc-manager/internal/versionutil"
 	"oc-manager/model"
 )
 
@@ -56,12 +56,9 @@ const (
 var versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.\-+]*$`)
 
 // normalizeVersion 归一化版本号：去 "v" 前缀、去空白。
-// 预发布后缀（如 0.0.0-dev-202609280537）原样保留，交给 compareVersions 处理。
+// 实现统一在 internal/versionutil，与 OC Manager 客户端自更新共用。
 func normalizeVersion(v string) string {
-	v = strings.TrimSpace(v)
-	v = strings.TrimPrefix(v, "v")
-	v = strings.TrimPrefix(v, "V")
-	return strings.TrimSpace(v)
+	return versionutil.Normalize(v)
 }
 
 // toolsDir 程序目录下的 tools/（与 resolveOpencodeBin 的便携约定一致）。
@@ -396,56 +393,15 @@ func CheckLatestVersion(currentVersion string) model.VersionCheckResult {
 // 版本工具（保留自原 app_version.go）
 // ============================
 
-// parseVersion 解析 "1.2.3-beta.4" → ([1,2,3], "beta.4")。
-// 内部先做 normalizeVersion，故 "v2.0.15" 也能正确解析。
-// 缺失的段按 0 处理；非数字段（如 "2.0.18-rc1" 里的 "rc1"）截断解析。
+// parseVersion 解析 "1.2.3-beta.4" → ([1,2,3], "beta.4")；实现统一在 internal/versionutil。
 func parseVersion(v string) ([3]int, string) {
-	v = normalizeVersion(v)
-	var nums [3]int
-	rest := v
-	if i := strings.IndexAny(rest, "-+"); i >= 0 {
-		rest = rest[:i]
-	}
-	parts := strings.Split(rest, ".")
-	for i := 0; i < 3 && i < len(parts); i++ {
-		n, err := strconv.Atoi(strings.TrimSpace(parts[i]))
-		if err != nil {
-			break
-		}
-		nums[i] = n
-	}
-	pre := ""
-	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		pre = v[i+1:]
-	}
-	return nums, pre
+	return versionutil.Parse(v)
 }
 
-// compareVersions 按语义化版本比较：a<b 返回 -1，a==b 返回 0，a>b 返回 1。
-// 预发布版本小于同号正式版本（2.0.0-beta < 2.0.0）。
+// compareVersions 按语义化版本比较：a<b 返回 -1，a==b 返回 0，a>b 返回 1；
+// 实现统一在 internal/versionutil（预发布版本小于同号正式版本）。
 func compareVersions(a, b string) int {
-	an, ap := parseVersion(a)
-	bn, bp := parseVersion(b)
-	for i := 0; i < 3; i++ {
-		if an[i] != bn[i] {
-			if an[i] < bn[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	switch {
-	case ap == bp:
-		return 0
-	case ap == "":
-		return 1 // a 是正式版，b 是预发布版 → a 更新
-	case bp == "":
-		return -1
-	case ap < bp:
-		return -1
-	default:
-		return 1
-	}
+	return versionutil.Compare(a, b)
 }
 
 // ============================
@@ -469,6 +425,10 @@ func newUpdateHTTPClient(proxy model.ProxyConfig) *http.Client {
 	if proxy.ProxyEnabled {
 		if u, err := url.Parse(proxy.ProxyURL()); err == nil {
 			transport.Proxy = http.ProxyURL(u)
+		} else {
+			// 应用内代理地址格式异常：不要停在 ProxyFromEnvironment 静默直连，
+			// 回退到与环境变量/系统代理一致的代理链。
+			transport.Proxy = sysproxy.ProxyFunc()
 		}
 	} else {
 		// 未显式启用代理：环境变量优先，其次系统代理（Clash 等「系统代理」模式），最后直连。

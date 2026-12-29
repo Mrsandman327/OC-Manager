@@ -613,6 +613,25 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 			return nil, err
 		}
 		return a.ClearStorage(keys)
+	case "CheckAppUpdate":
+		var proxy model.ProxyConfig
+		if err := decodeArgs(args, &proxy); err != nil {
+			return nil, err
+		}
+		return a.CheckAppUpdate(proxy), nil
+	case "StartAppUpdate":
+		var version string
+		var proxy model.ProxyConfig
+		if err := decodeArgs(args, &version, &proxy); err != nil {
+			return nil, err
+		}
+		return a.StartAppUpdate(version, proxy), nil
+	case "GetAppUpdateStatus":
+		return a.GetAppUpdateStatus(), nil
+	case "CancelAppUpdate":
+		return a.CancelAppUpdate(), nil
+	case "ApplyAppUpdate":
+		return a.ApplyAppUpdate(), nil
 	default:
 		return nil, fmt.Errorf("unsupported method: %s", method)
 	}

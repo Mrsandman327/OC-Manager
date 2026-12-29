@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"oc-manager/config/commands"
@@ -25,6 +26,7 @@ import (
 	"oc-manager/internal/portable"
 	"oc-manager/internal/reveal"
 	"oc-manager/model"
+	"oc-manager/service/appupdate"
 	"oc-manager/service/filebrowser"
 	"oc-manager/service/knowledge"
 	"oc-manager/service/opencode"
@@ -58,6 +60,12 @@ type App struct {
 	// 页面 Web 服务远程访问（OpenTunnel 隧道）管理器，首次使用时创建。
 	remoteTunnelMu sync.Mutex
 	remoteTunnel   *tunnel.Manager
+
+	// skipOpenCodeStopOnExit：客户端自更新重启时置 true，退出时跳过停止 opencode 服务，
+	// 让独立 daemon 继续运行（新实例启动后自动发现并重连）。
+	skipOpenCodeStopOnExit atomic.Bool
+	// appQuitScheduled：自更新退出只调度一次（重复调用 ApplyAppUpdate 不再重复调度 Quit）。
+	appQuitScheduled atomic.Bool
 }
 
 // NewApp 创建新的 App 实例。
@@ -102,8 +110,11 @@ func (a *App) emitAppReady() {
 func (a *App) ServiceShutdown() error {
 	// 结束所有内嵌终端，避免应用退出后留下无人观察的 shell 进程
 	opencode.PtyCloseAll()
-	a.StopOpenCodeEvents()
-	a.StopOpenCodeWeb()
+	// 客户端自更新重启时不要停止 opencode 服务（独立 daemon 继续运行，新实例启动后自动重连）
+	if !a.skipOpenCodeStopOnExit.Load() {
+		a.StopOpenCodeEvents()
+		a.StopOpenCodeWeb()
+	}
 	a.StopFrontendWeb()
 	return nil
 }
@@ -1123,4 +1134,42 @@ const appVersion = "2.1.4"
 // GetAppVersion 返回 OC Manager 客户端版本号（右侧服务面板"客户端"行显示）。
 func (a *App) GetAppVersion() string {
 	return appVersion
+}
+
+// CheckAppUpdate 检查 OC Manager 客户端自身是否有新版本（GitHub Releases 公开仓库）。
+func (a *App) CheckAppUpdate(proxy model.ProxyConfig) model.AppVersionCheckResult {
+	return appupdate.CheckLatest(appVersion, proxy)
+}
+
+// StartAppUpdate 在后台下载指定版本的 OC Manager 客户端更新包。
+func (a *App) StartAppUpdate(version string, proxy model.ProxyConfig) model.AppUpdateStatus {
+	return appupdate.StartUpdate(version, proxy)
+}
+
+// GetAppUpdateStatus 返回客户端更新任务状态（已升级到目标版本时自动清理旧状态）。
+func (a *App) GetAppUpdateStatus() model.AppUpdateStatus {
+	return appupdate.GetStatus(appVersion)
+}
+
+// CancelAppUpdate 取消正在进行的客户端更新下载。
+func (a *App) CancelAppUpdate() model.AppUpdateStatus {
+	return appupdate.Cancel()
+}
+
+// ApplyAppUpdate 应用已就绪的客户端更新：生成并启动替换脚本后退出当前进程，
+// 由脚本在进程退出后替换可执行文件并启动新版本；期间不停止 opencode 服务。
+func (a *App) ApplyAppUpdate() model.AppUpdateStatus {
+	st := appupdate.Apply(appVersion)
+	// CompareAndSwap 保证重复调用（双击/并发）时只调度一次退出
+	if st.Phase == model.AppUpdatePhaseRestarting && a.appQuitScheduled.CompareAndSwap(false, true) {
+		a.skipOpenCodeStopOnExit.Store(true)
+		// 稍等片刻让前端收到响应并显示“正在重启更新”提示，再退出进程
+		go func() {
+			time.Sleep(350 * time.Millisecond)
+			if a.app != nil {
+				a.app.Quit()
+			}
+		}()
+	}
+	return st
 }
