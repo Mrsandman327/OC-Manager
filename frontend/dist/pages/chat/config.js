@@ -587,13 +587,25 @@ export function renderFrontendWebStatus() {
     renderFrontendWebQr();
 }
 
+/** 判断监听地址是否为通配地址（0.0.0.0 / :: / 空），通配地址本机所有网卡均可访问 */
+function isWildcardHost(host) {
+    return !host || host === '0.0.0.0' || host === '::' || host === '[::]';
+}
+
+/** 判断监听地址是否只监听本机回环（127.0.0.1 / localhost / ::1） */
+function isLoopbackHost(host) {
+    return /^(127\.0\.0\.1|localhost|::1|\[::1\])$/i.test(host || '');
+}
+
 /** 计算二维码应指向的访问地址：
- *  host 已是私有局域网 IP 时直接使用；否则用启动时探测的本机局域网 IP 替换（手机需要局域网可访问地址）。
- *  端口为空时按 8081 处理；探测失败且 host 非局域网时返回空串（由调用方提示）。 */
+ *  - 监听地址是具体地址（局域网 IP / Tailscale IP / 主机名）时直接使用；
+ *  - 监听 0.0.0.0 / :: / 本机回环 / 空时，用启动时探测的本机局域网 IP 替换（手机需要可访问地址）。
+ *  端口为空时按 8081 处理；探测失败时返回空串（由调用方提示）。 */
 async function resolveFrontendWebQrUrl(host, port) {
     const p = port || '8081';
-    const isPrivate = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host || '');
-    if (isPrivate) return 'http://' + host + ':' + p;
+    if (!isWildcardHost(host) && !isLoopbackHost(host)) {
+        return 'http://' + host + ':' + p;
+    }
     const lan = await ensureLanIPv4();
     return lan ? 'http://' + lan + ':' + p : '';
 }
@@ -631,12 +643,11 @@ async function renderFrontendWebQr() {
         hint.textContent = running ? '手机扫码打开此页面' : '启动服务后生效';
         return;
     }
-    const isPrivate = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host || '');
     if (!running) {
         hint.textContent = '启动服务后生效';
-    } else if (!isPrivate) {
-        // 运行中但监听本机/通配地址：二维码已用探测的局域网 IP，提示需改为对外监听
-        hint.textContent = '提示：服务监听 ' + (host || '本机') + '，手机可能无法访问；建议将监听地址改为 0.0.0.0 后重启';
+    } else if (isLoopbackHost(host)) {
+        // 只监听本机回环：手机/其它设备无法访问，提示改为对外监听（0.0.0.0 本身是对外监听，不能报警）
+        hint.textContent = '提示：服务仅监听本机（' + host + '），手机可能无法访问；建议将监听地址改为 0.0.0.0 后重启';
         hint.classList.add('warn');
     } else {
         hint.textContent = '手机扫码打开此页面';
