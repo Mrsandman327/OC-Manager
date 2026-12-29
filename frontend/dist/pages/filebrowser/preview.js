@@ -14,6 +14,8 @@ import { sanitizeMarkedHtml } from '../../core/sanitize.js';
 import { formatApiError } from '../../core/v2compat.js';
 import { ensureOfficePreviewLib, ensurePptxPreviewLib, ensureCodeEditorLib } from '../../core/lazylibs.js';
 import { buttonHtml } from '../../components/button/button.js';
+// 图片查看器（缩放 + 拖动 + 工具栏）
+import { attachImageViewer } from '../../components/image-viewer/image-viewer.js';
 
 export async function fileBrowserApiStat(rootDir, relPath) {
     return await api.StatBrowserFile(rootDir, relPath);
@@ -155,6 +157,25 @@ export function setFileBrowserDownloadTarget(path, name) {
     btn.disabled = !path;
 }
 
+/** 文件浏览器图片预览的查看器实例（切换文件 / 关闭预览时销毁） */
+var fileImagePreviewViewer = null;
+
+/** 销毁图片查看器实例（切换预览或关闭弹窗时调用；避免 ResizeObserver 残留） */
+export function destroyFileImagePreviewViewer() {
+    if (fileImagePreviewViewer) {
+        try { fileImagePreviewViewer.destroy(); } catch (_) { /* 忽略 */ }
+        fileImagePreviewViewer = null;
+    }
+}
+
+/** 清理图片预览状态：销毁查看器并移除预览区的图片布局类。
+ *  普通文件预览、清空预览、切到 git 对比视图时都要调用。 */
+function resetImagePreviewState() {
+    destroyFileImagePreviewViewer();
+    var bodyEl = document.getElementById('filePreviewBody');
+    if (bodyEl) bodyEl.classList.remove('is-image-preview');
+}
+
 export function clearFileBrowserPreview() {
     var titleEl = document.getElementById('filePreviewTitle');
     var metaEl = document.getElementById('filePreviewMeta');
@@ -162,7 +183,10 @@ export function clearFileBrowserPreview() {
     var downloadBtn = document.getElementById('btnFileBrowserDownload');
     if (titleEl) titleEl.textContent = '请选择文件';
     if (metaEl) metaEl.textContent = '';
-    if (bodyEl) bodyEl.innerHTML = '<div class="empty-state empty-state--sm">请选择左侧文件进行预览</div>';
+    resetImagePreviewState();
+    if (bodyEl) {
+        bodyEl.innerHTML = '<div class="empty-state empty-state--sm">请选择左侧文件进行预览</div>';
+    }
     destroyFileBrowserEditor();
     var state = store.fileBrowserState;
     if (!state) return;
@@ -976,6 +1000,8 @@ export function fileBrowserOpenFileTab(item) {
     saveFileTabState();
     // 2. 切换文件必须销毁旧编辑器（单编辑器实例）
     destroyFileBrowserEditor();
+    // 目标可能是 git 对比/历史视图（不走 renderFilePreview）：先清理图片查看器与图片布局类
+    resetImagePreviewState();
     // 3. 更新 tab 列表（同路径去重：已打开则激活，否则新增）
     if (!state.fileTabs.some(function(t) { return t.path === path; })) {
         state.fileTabs.push(item);
@@ -1110,7 +1136,10 @@ export async function renderFilePreview(item, options) {
     var bodyEl = document.getElementById('filePreviewBody');
     if (titleEl) titleEl.textContent = item.name;
     if (metaEl) metaEl.textContent = '加载中...';
-    if (bodyEl) bodyEl.innerHTML = '<div class="empty-state empty-state--sm">正在读取文件...</div>';
+    resetImagePreviewState();
+    if (bodyEl) {
+        bodyEl.innerHTML = '<div class="empty-state empty-state--sm">正在读取文件...</div>';
+    }
     renderFilePreviewToolbar();
 
     try {
@@ -1137,7 +1166,14 @@ export async function renderFilePreview(item, options) {
         if (previewKind === 'image') {
             var previewImageRes = await fileBrowserResolveRawResource(state.rootDir, item.path);
             if (!isCurrentRequest()) return;
-            bodyEl.innerHTML = '<div class="file-browser-image-wrap"><img class="file-browser-image" src="' + previewImageRes.url + '" alt="' + escapeHtml(item.name) + '"></div>';
+            // 图片预览统一走 image-viewer：滚轮缩放 + 拖动 + 底部工具栏，视口填满预览区
+            bodyEl.classList.add('is-image-preview');
+            bodyEl.innerHTML = '<div class="image-viewer file-browser-image-viewer"><img class="file-browser-image image-viewer-img" src="' + previewImageRes.url + '" alt="' + escapeHtml(item.name) + '" draggable="false"></div>';
+            var imageViewport = bodyEl.querySelector('.file-browser-image-viewer');
+            var imageEl = bodyEl.querySelector('.file-browser-image');
+            if (imageViewport && imageEl) {
+                fileImagePreviewViewer = attachImageViewer(imageViewport, imageEl);
+            }
             return;
         }
         if (previewKind === 'video') {

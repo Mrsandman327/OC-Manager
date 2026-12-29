@@ -13,6 +13,8 @@ import { store, currentDir } from '../../core/state.js';
 import { openMcpApp } from './mcp-app.js';
 // 工具图片预览弹窗复用统一弹窗外壳（components/modal）
 import { createModal, openModal } from '../../components/modal/modal.js';
+// 图片查看器（缩放 + 拖动 + 工具栏），工具图片弹窗复用
+import { attachImageViewer } from '../../components/image-viewer/image-viewer.js';
 import { escapeHtml, getActiveMessagesEl, showToast, showApiError, safeText, normalizeNewlines, extractPartText, isInternalUserMessage, normalizeMessageItem, setUpdateModelInfoHandler, modelDisplayLabel, resolveKnownValue, syncVariantSelect, makeMessageCursor } from '../../core/utils.js';
 // Markdown 清洗统一走 core/sanitize.js 的白名单实现（含 href 协议校验）
 import { sanitizeMarkedHtml } from '../../core/sanitize.js';
@@ -1969,8 +1971,10 @@ export function renderTool(part) {
 }
 
 /** 工具图片预览弹窗（单例）：用工具结果内联的 base64 data URL 直接显示大图。
- *  不复用文件浏览器——同路径的临时文件可能已被覆盖/删除，磁盘上的文件与缩略图当时那份不一致。 */
+ *  复用 components/image-viewer 提供滚轮缩放 / 拖动 / 工具栏；不走文件浏览器——同路径的临时文件
+ *  可能已被覆盖/删除，磁盘上的文件与缩略图当时那份不一致。 */
 let toolImagePreviewModal = null;
+let toolImageViewer = null;
 
 /**
  * 打开/复用工具图片预览弹窗。
@@ -1984,11 +1988,17 @@ function openImagePreviewModal(uri, name) {
         toolImagePreviewModal = createModal({
             id: 'ocToolImagePreviewModal',
             title: '图片预览',
-            bodyHtml: '<img class="oc-image-preview-img" alt="">',
+            bodyHtml: '<div class="oc-image-preview-viewport image-viewer"><img class="oc-image-preview-img image-viewer-img" alt="" draggable="false"></div>',
             modalClass: 'oc-image-preview-modal',
         });
-        // 关闭时释放 data URL 引用，避免大图常驻内存
+        const viewportEl = toolImagePreviewModal.querySelector('.oc-image-preview-viewport');
+        const imgEl = toolImagePreviewModal.querySelector('.oc-image-preview-img');
+        if (viewportEl && imgEl) {
+            toolImageViewer = attachImageViewer(viewportEl, imgEl);
+        }
+        // 关闭时释放 data URL 引用，避免大图常驻内存；同时复位查看器状态
         toolImagePreviewModal.addEventListener('modal:close', () => {
+            if (toolImageViewer) toolImageViewer.reset();
             const img = toolImagePreviewModal.querySelector('.oc-image-preview-img');
             if (img) img.removeAttribute('src');
         });
@@ -1998,10 +2008,13 @@ function openImagePreviewModal(uri, name) {
     if (titleEl) titleEl.textContent = label || '图片预览';
     const img = toolImagePreviewModal.querySelector('.oc-image-preview-img');
     if (img) {
+        if (toolImageViewer) toolImageViewer.reset();
         img.alt = label || '图片';
         img.src = uri;
     }
     openModal(toolImagePreviewModal);
+    // 弹窗显示后立即 fit 一次（同一 data URL 二次打开 / 缓存命中时 load 可能不触发）
+    if (toolImageViewer) toolImageViewer.fit();
     return true;
 }
 

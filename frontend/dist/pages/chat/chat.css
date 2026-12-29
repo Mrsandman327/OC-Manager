@@ -3002,29 +3002,24 @@ oc-context-menu::part(icon-import) {
     text-align: left;
 }
 .oc-tool-file-item:hover { background: var(--bg-card-hover); }
-/* 工具图片预览弹窗（render.js openImagePreviewModal 创建；复用 components/modal 外壳） */
+/* 工具图片预览弹窗（render.js openImagePreviewModal 创建；复用 components/modal + image-viewer） */
 .oc-image-preview-modal {
-    width: auto;
+    width: min(92vw, 1280px);
+    height: min(88vh, 880px);
     max-width: 92vw;
     max-height: 92vh;
 }
 .modal.oc-image-preview-modal .modal-body {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 12px;
-    overflow: auto;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
     background: var(--bg-primary);
 }
-.oc-image-preview-modal .oc-image-preview-img {
-    display: block;
-    max-width: 86vw;
-    max-height: 78vh;
-    width: auto;
-    height: auto;
-    object-fit: contain;
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
+.oc-image-preview-modal .oc-image-preview-viewport {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
 }
 .oc-tool-io { padding: 6px 10px; overflow: hidden; }
 .oc-tool-io + .oc-tool-io { border-top: 1px solid var(--border); }

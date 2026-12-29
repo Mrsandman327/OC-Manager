@@ -1,0 +1,86 @@
+/* ============================================================
+   components/image-viewer/image-viewer.css — 图片查看器（缩放 + 拖动）
+   ============================================================
+   配合 components/image-viewer/image-viewer.js 使用：
+   · 视口容器 .image-viewer：固定宽高由宿主控制，内部 overflow hidden
+   · 图片 .image-viewer-img：绝对定位在左上角，由 JS 的 transform 控制缩放/平移
+   · 工具栏 .image-viewer-toolbar：底部居中悬浮（组件自动创建） */
+
+.image-viewer {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg-primary);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+.image-viewer .image-viewer-img {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    max-width: none;
+    max-height: none;
+    width: auto;
+    height: auto;
+    transform-origin: 0 0;
+    cursor: grab;
+    -webkit-user-drag: none;
+    will-change: transform;
+}
+
+.image-viewer.is-dragging .image-viewer-img {
+    cursor: grabbing;
+}
+
+.image-viewer-toolbar {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    box-shadow: var(--shadow-md, 0 2px 8px rgba(0, 0, 0, 0.08));
+    z-index: 2;
+}
+
+.image-viewer-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.image-viewer-btn:hover {
+    background: var(--bg-secondary);
+}
+
+.image-viewer-btn:active {
+    transform: scale(0.96);
+}
+
+.image-viewer-scale {
+    min-width: 44px;
+    text-align: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}

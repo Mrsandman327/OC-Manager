@@ -1095,6 +1095,18 @@ button.file-browser-upload-plus:hover:not(:disabled) {
     overflow: auto;
     padding: 8px;
 }
+/* 图片预览：统一图片查看器（components/image-viewer）填满预览区，禁用外层滚动 */
+.file-browser-preview-body.is-image-preview {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+}
+.file-browser-preview-body.is-image-preview .file-browser-image-viewer {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+}
 
 /* 外部修改提示条：不阻断预览，只提醒「磁盘上已变」 */
 .fb-external-change {
@@ -1450,16 +1462,6 @@ body.fb-term-resizing .fb-term-host { pointer-events: none; }
 .file-browser-audio {
     width: min(680px, 100%);
     outline: none;
-}
-.file-browser-image-wrap {
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-}
-.file-browser-image {
-    max-width: 100%;
-    max-height: 62vh;
-    border-radius: var(--radius-sm);
 }
 .file-browser-pdf {
     width: 100%;
