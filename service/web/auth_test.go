@@ -272,8 +272,11 @@ func TestWebHandlerAuthGateAndForbiddenMethods(t *testing.T) {
 		t.Fatalf("登录后调用普通方法应返回 200，实际 %d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// 登录后：Web 服务配置类方法仍禁止 Web 端调用（403）
-	for _, method := range []string{"StartFrontendWeb", "StopFrontendWeb", "GetFrontendWebStatus", "SetFrontendWebPassword"} {
+	// 登录后：Web 服务配置类与远程访问管理方法仍禁止 Web 端调用（403）
+	for _, method := range []string{
+		"StartFrontendWeb", "StopFrontendWeb", "GetFrontendWebStatus", "SetFrontendWebPassword",
+		"StartRemoteAccess", "StopRemoteAccess", "GetRemoteAccessStatus", "ResetRemoteAccess",
+	} {
 		if rec := callMethod(method); rec.Code != http.StatusForbidden {
 			t.Fatalf("Web 端调用 %s 应返回 403，实际 %d", method, rec.Code)
 		}

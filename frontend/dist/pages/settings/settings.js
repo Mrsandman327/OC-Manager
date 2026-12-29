@@ -9,7 +9,10 @@ import { api } from '../../core/apicall.js';
 import { escapeHtml, copyToClipboard, showToast, isDesktopRuntime, bindOverlayClose } from '../../core/utils.js';
 import { showConfirm } from '../../core/dialog.js';
 import { store } from '../../core/state.js';
-import { loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs } from '../../pages/chat/config.js';
+import {
+    loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs,
+    checkRemoteAccessStatus, toggleRemoteAccess, resetRemoteAccess,
+} from '../../pages/chat/config.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -45,6 +48,7 @@ function switchSection(name) {
         loadFrontendWebConfigToInputs().then(() => checkFrontendWebStatus()).then(() => {
             refreshWebOpen();
             syncWebSwitch();
+            checkRemoteAccessStatus();
         });
     } else if (name === 'commands') {
         loadConfigCommands();
@@ -304,11 +308,35 @@ export function initConfigPanel() {
         sw.disabled = true;
         try {
             await toggleFrontendWeb();
+            await checkRemoteAccessStatus();
         } finally {
             sw.disabled = false;
             refreshWebOpen();
             syncWebSwitch();
         }
+    });
+
+    $('#cfgRemoteSwitch')?.addEventListener('change', async (e) => {
+        const sw = e.target;
+        sw.disabled = true;
+        try {
+            await toggleRemoteAccess();
+        } finally {
+            sw.disabled = false;
+            // 以 store 中的实际状态校正开关（启动失败时保持关闭）
+            sw.checked = !!store.frontendRemoteRunning;
+        }
+    });
+
+    $('#btnResetRemoteAccess')?.addEventListener('click', async () => {
+        const ok = await showConfirm({
+            title: '重置隧道',
+            message: '将删除当前远程隧道身份并重新申请，已连接的远程设备会断开。',
+            okText: '重置',
+            cancelText: '取消'
+        });
+        if (!ok) return;
+        await resetRemoteAccess();
     });
 
     // 启停逻辑完成后由 renderFrontendWebStatus 派发状态事件，统一同步开关与按钮

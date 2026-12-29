@@ -19,6 +19,20 @@ export const store = {
     webRunning: false,
     /** 页面 Web 服务是否正在运行 */
     frontendWebRunning: false,
+    /** 页面 Web 服务远程访问（OpenTunnel 隧道）是否开启 */
+    frontendRemoteRunning: false,
+    /** 远程访问状态：stopped / provisioning / connecting / online / reconnecting / error */
+    frontendRemoteState: 'stopped',
+    /** 远程访问隧道地址（https://<route>.<hostname>） */
+    frontendRemoteURL: '',
+    /** 远程访问错误信息（最近一次） */
+    frontendRemoteError: '',
+    /** 远程访问进度提示（申请证书/连接中） */
+    frontendRemoteProgress: '',
+    /** 远程访问当前连接数 */
+    frontendRemoteConnections: 0,
+    /** 远程访问证书到期时间（RFC3339） */
+    frontendRemoteExpiry: '',
 
     // ============================
     // 会话管理

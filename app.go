@@ -5,11 +5,13 @@ import (
 	"fmt"
 	iofs "io/fs"
 	"mime"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,7 @@ import (
 	"oc-manager/service/projectconfig"
 	"oc-manager/service/skillhub"
 	"oc-manager/service/storage"
+	"oc-manager/service/tunnel"
 	"oc-manager/service/web"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -51,6 +54,10 @@ type App struct {
 	// 读写由 webPasswordMu 保护；服务运行中修改会同步生效并使旧会话失效。
 	webPasswordMu sync.Mutex
 	webPassword   string
+
+	// 页面 Web 服务远程访问（OpenTunnel 隧道）管理器，首次使用时创建。
+	remoteTunnelMu sync.Mutex
+	remoteTunnel   *tunnel.Manager
 }
 
 // NewApp 创建新的 App 实例。
@@ -156,7 +163,6 @@ func (a *App) ensureSkillHubSourceDir() {
 }
 
 // ========== 技能管理 ==========
-
 
 // GetSkillConfig 返回技能管理页面需要的完整聚合数据（统一接口）。
 // 技能列表复用 getAggregatedSkills，来源目录仍单独读取用于返回给前端。
@@ -847,8 +853,62 @@ func (a *App) SetFrontendWebPassword(password string) {
 	web.UpdateFrontendWebPassword(pw)
 }
 
+// getRemoteTunnel 返回远程访问管理器（惰性创建）。
+func (a *App) getRemoteTunnel() *tunnel.Manager {
+	a.remoteTunnelMu.Lock()
+	defer a.remoteTunnelMu.Unlock()
+	if a.remoteTunnel == nil {
+		a.remoteTunnel = tunnel.NewManager(tunnel.Options{Version: appVersion})
+	}
+	return a.remoteTunnel
+}
+
+// StartRemoteAccess 开启页面 Web 服务的远程访问（opentunnel.xyz 免费隧道）。
+// 要求页面 Web 服务已启动；隧道只转发到本机 Web 服务端口，鉴权仍由访问密码负责。
+func (a *App) StartRemoteAccess() model.RemoteAccessStatus {
+	host, port, running := web.FrontendWebListen()
+	if !running {
+		// 直接返回错误状态，不为失败路径创建 Manager
+		return model.RemoteAccessStatus{State: tunnel.StateError, Error: "请先启动 Web 服务"}
+	}
+	targetHost := host
+	if targetHost == "" || targetHost == "0.0.0.0" || targetHost == "::" || targetHost == "[::]" {
+		targetHost = "127.0.0.1"
+	}
+	return a.getRemoteTunnel().Start(net.JoinHostPort(targetHost, strconv.Itoa(port)))
+}
+
+// StopRemoteAccess 停止页面 Web 服务的远程访问（未创建过管理器时直接返回，避免无谓初始化）。
+func (a *App) StopRemoteAccess() model.RemoteAccessStatus {
+	a.remoteTunnelMu.Lock()
+	m := a.remoteTunnel
+	a.remoteTunnelMu.Unlock()
+	if m == nil {
+		return model.RemoteAccessStatus{State: tunnel.StateStopped}
+	}
+	return m.Stop()
+}
+
+// GetRemoteAccessStatus 返回页面 Web 服务远程访问状态。
+func (a *App) GetRemoteAccessStatus() model.RemoteAccessStatus {
+	a.remoteTunnelMu.Lock()
+	m := a.remoteTunnel
+	a.remoteTunnelMu.Unlock()
+	if m == nil {
+		return model.RemoteAccessStatus{State: tunnel.StateStopped}
+	}
+	return m.Status()
+}
+
+// ResetRemoteAccess 停止并重置隧道（删除中继隧道与本地身份文件；超时由 Manager.Reset 控制）。
+func (a *App) ResetRemoteAccess() model.RemoteAccessStatus {
+	return a.getRemoteTunnel().Reset(context.Background())
+}
+
 // StopFrontendWeb 停止页面访问服务。
 func (a *App) StopFrontendWeb() model.WebResult {
+	// 页面 Web 服务停止后远程访问不可用，联动停止隧道，避免留下悬空连接
+	a.StopRemoteAccess()
 	return web.StopFrontendWebServer()
 }
 
@@ -1055,7 +1115,6 @@ func (a *App) ExportSession(sessionID string, sanitize bool) string {
 func (a *App) ImportSession(exportJSON string) model.APIResult {
 	return opencode.ImportSession(exportJSON)
 }
-
 
 // appVersion 是 OC Manager 客户端自身的版本号（与右侧服务面板展示的 opencode 服务端版本区分）。
 // 单一来源：前端通过 GetAppVersion 读取；build/config.yml 的 info.version 保持同步。

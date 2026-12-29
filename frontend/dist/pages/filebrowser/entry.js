@@ -20,6 +20,7 @@ import {
     openFileBrowserModal, gitCommit,
 } from './browser.js';
 import { bindTerminalEvents } from './terminal.js';
+import { preloadHeavyLibsInBackground } from '../../core/lazylibs.js';
 import { fileBrowserReloadActiveFromDisk } from './preview.js';
 import { tryHandleLocalPathClick } from '../chat/local-path.js';
 
@@ -94,6 +95,8 @@ export function bindFileBrowserEvents() {
 
 /** 独立文件浏览器窗口初始化：全屏打开浏览器，rootDir 完全由 URL 参数提供。 */
 export function initStandaloneFileBrowser() {
+    // 独立文件浏览器窗口不经过 main.js，这里同样在空闲时后台预加载编辑器/预览库
+    preloadHeavyLibsInBackground();
     function run() {
         document.documentElement.classList.add('standalone-file-browser-mode');
         var modal = document.getElementById('fileBrowserModal');

@@ -38,10 +38,7 @@
     <script>window.process = window.process || { env: {} };</script>
     <link rel="stylesheet" href="/lib/js-preview-docx.css" />
     <link rel="stylesheet" href="/lib/js-preview-excel.css" />
-    <script src="/lib/js-preview-docx.umd.js"></script>
-    <script src="/lib/js-preview-excel.umd.js"></script>
-    <!-- PPT：pptx-preview 是纯前端原生 JS 库，不再依赖 Vue -->
-    <script src="/lib/pptx-preview.umd.js"></script>
+    <!-- Office 预览库（docx/excel/pptx）改为打开对应预览时按需加载（core/lazylibs.js），不在首屏同步下载 -->
 </head>
 <body>
     <!-- 内联 SVG 图标 sprite：按钮通过 <use href="#i-xxx"> 引用，避免 emoji -->
@@ -929,6 +926,30 @@
                                     <oc-button variant="secondary" size="xs" id="btnCopyFrontendWebUrl" disabled>复制地址</oc-button>
                                     <span class="cfg-web-hint">配置即时生效</span>
                                 </div>
+                                <!-- 远程访问：opentunnel.xyz 免费隧道（需要先启用 Web 服务） -->
+                                <div class="cfg-web-remote">
+                                    <div class="cfg-web-enable">
+                                        <div>
+                                            <h3>远程访问</h3>
+                                            <p>通过 opentunnel.xyz 免费隧道在外网访问当前 Web 服务（需先启用 Web 服务；仍需输入访问密码）</p>
+                                        </div>
+                                        <oc-switch id="cfgRemoteSwitch" title="启用远程访问"></oc-switch>
+                                    </div>
+                                    <div class="cfg-web-status-panel">
+                                        <div class="cfg-web-status-info">
+                                            <div class="cfg-web-status-line">
+                                                <span class="path-value" id="remoteAccessStatus">未开启</span>
+                                                <span class="cfg-web-sub" id="remoteAccessProgress"></span>
+                                            </div>
+                                            <a class="cfg-web-url disabled" id="remoteAccessUrl" href="#" target="_blank" rel="noopener noreferrer">--</a>
+                                            <div class="cfg-web-desc" id="remoteAccessDesc">开启后显示可在外网访问的隧道地址</div>
+                                        </div>
+                                    </div>
+                                    <div class="cfg-web-actions">
+                                        <oc-button variant="secondary" size="xs" id="btnResetRemoteAccess">重置隧道</oc-button>
+                                        <span class="cfg-web-hint" id="remoteAccessHint"></span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -1698,7 +1719,7 @@
     <!-- Wails v3 桌面运行时：仅桌面 WebView 提供 /wails/runtime.js（注入 window._wails 全局，
          前端据此判定桌面环境并订阅 oc-event/app-ready 事件）；浏览器模式该请求 404，无副作用 -->
     <script type="module" src="/wails/runtime.js"></script>
-    <script src="/lib/codemirror-project-config.js"></script>
+    <!-- CodeMirror 代码编辑器改为进入编辑/查看代码时按需加载（core/lazylibs.js） -->
     <!-- 入口分流：独立文件浏览器窗口只加载 filebrowser/entry.js，
          不加载 main.js 及其依赖（会话树、服务探测、消息面板、配置弹窗等）。
          这样独立窗口不会重复执行主工作台的启动逻辑，也不会产生跨窗口副作用。 -->

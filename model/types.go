@@ -707,6 +707,19 @@ type WebResult struct {
 	Password string `json:"password,omitempty"`
 }
 
+// RemoteAccessStatus 是页面 Web 服务的远程访问（OpenTunnel 隧道）状态。
+type RemoteAccessStatus struct {
+	Running           bool   `json:"running"`
+	State             string `json:"state"` // stopped / provisioning / connecting / online / reconnecting / error
+	URL               string `json:"url,omitempty"`
+	Hostname          string `json:"hostname,omitempty"`
+	Route             string `json:"route,omitempty"`
+	Progress          string `json:"progress,omitempty"`
+	Error             string `json:"error,omitempty"`
+	Connections       int    `json:"connections"`
+	CertificateExpiry string `json:"certificateExpiry,omitempty"`
+}
+
 // APIResult 是 opencode serve API 的透传结果。
 type APIResult struct {
 	Success bool   `json:"success"`

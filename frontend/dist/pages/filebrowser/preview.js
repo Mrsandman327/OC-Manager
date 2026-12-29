@@ -12,6 +12,7 @@ import { dirname } from '../../core/path.js';
 // Markdown 清洗（白名单 + href 协议校验）统一走 core/sanitize.js 的公共实现
 import { sanitizeMarkedHtml } from '../../core/sanitize.js';
 import { formatApiError } from '../../core/v2compat.js';
+import { ensureOfficePreviewLib, ensurePptxPreviewLib, ensureCodeEditorLib } from '../../core/lazylibs.js';
 import { buttonHtml } from '../../components/button/button.js';
 
 export async function fileBrowserApiStat(rootDir, relPath) {
@@ -412,7 +413,7 @@ export function renderFilePreviewToolbar() {
     }
 }
 
-export function renderFilePreviewEditor(item, meta, readData) {
+export async function renderFilePreviewEditor(item, meta, readData) {
     var state = store.fileBrowserState;
     var bodyEl = document.getElementById('filePreviewBody');
     if (!bodyEl) return;
@@ -424,8 +425,19 @@ export function renderFilePreviewEditor(item, meta, readData) {
         '<div class="file-browser-code-editor" id="fileBrowserEditor"></div>' +
     '</div>';
     var editorMount = document.getElementById('fileBrowserEditor');
-    if (!editorMount || !window.ProjectConfigCodeEditor) return;
-    state.previewEditorInstance = window.ProjectConfigCodeEditor.create(editorMount, {
+    if (!editorMount) return;
+    // CodeMirror 体积约 1.8MB，首次需要编辑器时才按需加载
+    var CE = null;
+    try {
+        CE = await ensureCodeEditorLib();
+    } catch (_) {
+        CE = null;
+    }
+    if (!CE) return;
+    // 加载期间可能已切换文件/关闭预览：挂载点已脱离文档时放弃
+    if (!editorMount.isConnected) return;
+    state = store.fileBrowserState || state;
+    state.previewEditorInstance = CE.create(editorMount, {
         fileName: item.name || meta.name || '',
         content: state.previewEditorValue || '',
         isDark: isFileBrowserDarkTheme(),
@@ -435,14 +447,14 @@ export function renderFilePreviewEditor(item, meta, readData) {
         }
     });
     if ((state.previewEditorValue || '') === (state.previewOriginalContent || '')) {
-        window.ProjectConfigCodeEditor.markClean(state.previewEditorInstance);
+        CE.markClean(state.previewEditorInstance);
     }
-    if (pendingGotoLine > 0 && window.ProjectConfigCodeEditor.gotoLine) {
+    if (pendingGotoLine > 0 && CE.gotoLine) {
         // 搜索跳转：定位到目标行并滚动到视野中央（消费一次）
-        window.ProjectConfigCodeEditor.gotoLine(state.previewEditorInstance, pendingGotoLine);
+        CE.gotoLine(state.previewEditorInstance, pendingGotoLine);
         pendingGotoLine = 0;
     } else {
-        window.ProjectConfigCodeEditor.focus(state.previewEditorInstance);
+        CE.focus(state.previewEditorInstance);
     }
     startFileBrowserSearchButtonSync();
     renderFilePreviewToolbar();
@@ -689,7 +701,12 @@ async function readFileBytes(rootDir, relPath) {
 /** Word / Excel：用官方 @js-preview/* 的原生 API 渲染。
  *  官方对非 Vue 项目的入口是 init(dom) → preview(ArrayBuffer)，不依赖 Vue 运行时。 */
 async function renderJsPreview(kind, item, bodyEl, isCurrentRequest) {
-    var lib = kind === 'excel' ? window.jsPreviewExcel : window.jsPreviewDocx;
+    var lib = null;
+    try {
+        lib = await ensureOfficePreviewLib(kind);
+    } catch (_) {
+        lib = null;
+    }
     var name = kind === 'excel' ? '@js-preview/excel' : '@js-preview/docx';
     if (!lib || typeof lib.init !== 'function') {
         bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>' + name + ' 未加载。</p></div>';
@@ -720,7 +737,12 @@ async function renderJsPreview(kind, item, bodyEl, isCurrentRequest) {
 
 /** PPT：pptx-preview（原生 JS，不依赖 Vue）。 */
 async function renderPptxPreview(item, bodyEl, isCurrentRequest) {
-    var lib = window.pptxPreview;
+    var lib = null;
+    try {
+        lib = await ensurePptxPreviewLib();
+    } catch (_) {
+        lib = null;
+    }
     if (!lib || typeof lib.init !== 'function') {
         bodyEl.innerHTML = '<div class="file-browser-unsupported"><p>PPT 解析库未加载（lib/pptx-preview.umd.js）。</p></div>';
         return;
@@ -783,7 +805,7 @@ export async function renderTextualFilePreview(item, meta, readData, ext, isCurr
     var bodyEl = document.getElementById('filePreviewBody');
     if (!bodyEl) return;
     if (state.previewRenderMode === 'edit' && fileBrowserCanEdit(meta)) {
-        renderFilePreviewEditor(item, meta, readData);
+        await renderFilePreviewEditor(item, meta, readData);
         return;
     }
     if (meta.previewKind === 'markdown') {
@@ -1308,7 +1330,7 @@ export async function renderGitFilePreview(path, presetRightContent, opts) {
         var rightContent = (typeof presetRightContent === 'string')
             ? presetRightContent
             : (isUntracked ? (data.untrackedContent || '') : (data.rightContent || ''));
-        renderGitDiffEditor({
+        await renderGitDiffEditor({
             fileName: ((data.path || path).split('/').pop() || ''),
             leftTitle: isUntracked ? '（新文件，无旧版本）' : 'HEAD 版本',
             rightTitle: isUntracked ? '工作区内容（可编辑）' : '工作区（可编辑）',
@@ -1347,7 +1369,7 @@ export async function renderGitHistoryFilePreview(commitHash, path) {
     renderFilePreviewToolbar();
     try {
         var data = await fileBrowserApiGitHistoryPreview(state.rootDir, commitHash, path);
-        renderGitDiffEditor({
+        await renderGitDiffEditor({
             fileName: (path.split('/').pop() || ''),
             leftTitle: '父提交版本',
             rightTitle: '当前提交版本（只读）',
@@ -1368,18 +1390,15 @@ export async function renderGitHistoryFilePreview(commitHash, path) {
  * fullBlocks=true 且 blocks 非空时走「行对模式」（等行数 + 1:1 滚动）；
  * 否则回退「独立双文档 + 比例滚动」模式（片段 diff 或未跟踪文件）。
  */
-export function renderGitDiffEditor(opts) {
+export async function renderGitDiffEditor(opts) {
     var state = store.fileBrowserState;
     var bodyEl = document.getElementById('filePreviewBody');
-    if (!bodyEl || !window.ProjectConfigCodeEditor || !window.ProjectConfigCodeEditor.createDiff) return;
+    if (!bodyEl) return;
     // 先销毁旧 diff 实例（切换文件 / tab / 刷新时复用）
     if (state.previewDiffInstance) {
         state.previewDiffInstance.destroy();
         state.previewDiffInstance = null;
     }
-    // 行对模式前置条件：全量 diff + 有 blocks 且编辑器 createDiff 返回 paired 实例
-    var usePaired = opts.fullBlocks && opts.blocks && opts.blocks.length;
-    var pairRows = usePaired ? (opts.pairRows || buildGitPairRows(opts.blocks)) : null;
     bodyEl.innerHTML =
         '<div class="file-browser-diff-wrap">' +
             '<div class="file-browser-diff-pane">' +
@@ -1398,7 +1417,20 @@ export function renderGitDiffEditor(opts) {
     var leftMount = document.getElementById('fileBrowserDiffLeft');
     var rightMount = document.getElementById('fileBrowserDiffRight');
     if (!leftMount || !rightMount) return;
-    state.previewDiffInstance = window.ProjectConfigCodeEditor.createDiff(leftMount, rightMount, {
+    // CodeMirror 按需加载（diff 视图也需要，通常后台已预加载）
+    var CE = null;
+    try {
+        CE = await ensureCodeEditorLib();
+    } catch (_) {
+        CE = null;
+    }
+    // 加载期间若已切换文件/关闭预览，原挂载点脱离文档；与 renderFilePreviewEditor 使用同一判据
+    if (!CE || !CE.createDiff || !leftMount.isConnected || !rightMount.isConnected) return;
+    state = store.fileBrowserState || state;
+    // 行对模式前置条件：全量 diff + 有 blocks 且编辑器 createDiff 返回 paired 实例
+    var usePaired = opts.fullBlocks && opts.blocks && opts.blocks.length;
+    var pairRows = usePaired ? (opts.pairRows || buildGitPairRows(opts.blocks)) : null;
+    state.previewDiffInstance = CE.createDiff(leftMount, rightMount, {
         fileName: opts.fileName || '',
         isDark: isFileBrowserDarkTheme(),
         pairRows: pairRows,

@@ -33,6 +33,14 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 		return true, nil
 	case "StopFrontendWeb":
 		return a.StopFrontendWeb(), nil
+	case "StartRemoteAccess":
+		return a.StartRemoteAccess(), nil
+	case "StopRemoteAccess":
+		return a.StopRemoteAccess(), nil
+	case "GetRemoteAccessStatus":
+		return a.GetRemoteAccessStatus(), nil
+	case "ResetRemoteAccess":
+		return a.ResetRemoteAccess(), nil
 	case "GetFrontendWebStatus":
 		var hostname string
 		var port int

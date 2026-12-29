@@ -223,12 +223,13 @@ export async function persistFrontendWebPasswordFromInput() {
 
 /** 复制页面 Web 服务访问地址到剪贴板 */
 export async function copyFrontendWebUrl() {
-    if (!store.frontendWebURL) {
+    const url = store.frontendWebURL;
+    if (!url) {
         showToast('当前没有可复制的访问地址', 'warning');
         return;
     }
     try {
-        await copyToClipboard(store.frontendWebURL);
+        await copyToClipboard(url);
         showToast('访问地址已复制', 'success');
     } catch (e) {
         showApiError('复制失败: ', e);
@@ -576,11 +577,12 @@ export function renderFrontendWebStatus() {
     if (!statusEl || !urlEl || !btnCopy) return;
     statusEl.textContent = store.frontendWebRunning ? '运行中' : '未启动';
     statusEl.classList.toggle('frontend-web-status-running', store.frontendWebRunning);
-    urlEl.textContent = store.frontendWebURL || '--';
-    urlEl.title = store.frontendWebURL || '';
-    urlEl.href = store.frontendWebURL || '#';
-    urlEl.classList.toggle('disabled', !store.frontendWebURL);
-    btnCopy.disabled = !store.frontendWebURL;
+    const accessUrl = store.frontendWebURL || '';
+    urlEl.textContent = accessUrl || '--';
+    urlEl.title = accessUrl || '';
+    urlEl.href = accessUrl || '#';
+    urlEl.classList.toggle('disabled', !accessUrl);
+    btnCopy.disabled = !accessUrl;
     // 配置弹窗通过事件同步开关与「打开地址」可用态
     window.dispatchEvent(new CustomEvent('oc-frontend-web-status'));
     // 与状态同步刷新二维码（fire-and-forget，内部自行探测局域网地址）
@@ -657,6 +659,166 @@ async function renderFrontendWebQr() {
     new QRCode(box, { text: qrUrl, width: 176, height: 176, correctLevel: QRCode.CorrectLevel.M });
 }
 
+// ============================
+// 远程访问 — OpenTunnel 隧道状态 & 操作
+// ============================
+
+let remoteStatusTimer = null;
+
+/** 远程访问状态文案 */
+function remoteStateText(state) {
+    switch (state) {
+        case 'provisioning': return '申请证书中';
+        case 'connecting': return '连接中';
+        case 'online': return '在线';
+        case 'reconnecting': return '重连中';
+        case 'error': return '出错';
+        case 'stopped':
+        default: return '未开启';
+    }
+}
+
+/** 是否处于过渡状态（需要持续轮询刷新状态） */
+function isRemoteTransitional() {
+    return !!store.frontendRemoteRunning && (
+        store.frontendRemoteState === 'provisioning' ||
+        store.frontendRemoteState === 'connecting' ||
+        store.frontendRemoteState === 'reconnecting'
+    );
+}
+
+/** 渲染远程访问状态区块 */
+function renderRemoteAccessStatus() {
+    if (!isDesktopRuntime()) return;
+    const sw = document.getElementById('cfgRemoteSwitch');
+    const statusEl = document.getElementById('remoteAccessStatus');
+    const progressEl = document.getElementById('remoteAccessProgress');
+    const urlEl = document.getElementById('remoteAccessUrl');
+    const descEl = document.getElementById('remoteAccessDesc');
+    const hintEl = document.getElementById('remoteAccessHint');
+    const resetBtn = document.getElementById('btnResetRemoteAccess');
+    if (sw) sw.checked = !!store.frontendRemoteRunning;
+    if (statusEl) {
+        statusEl.textContent = remoteStateText(store.frontendRemoteState);
+        statusEl.classList.toggle('remote-status-online', store.frontendRemoteState === 'online');
+        statusEl.classList.toggle('remote-status-busy',
+            store.frontendRemoteState === 'provisioning' ||
+            store.frontendRemoteState === 'connecting' ||
+            store.frontendRemoteState === 'reconnecting');
+        statusEl.classList.toggle('remote-status-error', store.frontendRemoteState === 'error');
+    }
+    if (progressEl) {
+        if (store.frontendRemoteState === 'provisioning') {
+            progressEl.textContent = store.frontendRemoteProgress || '';
+        } else if (store.frontendRemoteState === 'online' && store.frontendRemoteConnections > 0) {
+            progressEl.textContent = '连接数 ' + store.frontendRemoteConnections;
+        } else {
+            progressEl.textContent = '';
+        }
+    }
+    const showUrl = !!store.frontendRemoteURL &&
+        (store.frontendRemoteState === 'online' ||
+            store.frontendRemoteState === 'connecting' ||
+            store.frontendRemoteState === 'reconnecting');
+    if (urlEl) {
+        urlEl.textContent = showUrl ? store.frontendRemoteURL : '--';
+        urlEl.title = showUrl ? store.frontendRemoteURL : '';
+        urlEl.href = showUrl ? store.frontendRemoteURL : '#';
+        urlEl.classList.toggle('disabled', !showUrl);
+    }
+    if (descEl) {
+        if (store.frontendRemoteState === 'error' && store.frontendRemoteError) {
+            descEl.textContent = '错误：' + store.frontendRemoteError;
+        } else if (store.frontendRemoteState === 'provisioning') {
+            descEl.textContent = '正在申请隧道证书，首次开启可能需要几十秒…';
+        } else if (store.frontendRemoteState === 'online') {
+            descEl.textContent = '远程访问已开启：可通过上方隧道地址在外网访问';
+        } else {
+            descEl.textContent = '开启后显示可在外网访问的隧道地址';
+        }
+    }
+    if (hintEl) {
+        hintEl.textContent = (store.frontendRemoteState === 'online' && store.frontendRemoteExpiry)
+            ? ('证书到期 ' + String(store.frontendRemoteExpiry).slice(0, 10))
+            : '';
+    }
+    if (resetBtn) resetBtn.disabled = false;
+}
+
+/** 应用远程访问状态；若生效的访问地址变化则同步刷新主状态区与二维码 */
+function applyRemoteAccessStatus(st) {
+    if (!st) return;
+    store.frontendRemoteRunning = !!st.running;
+    store.frontendRemoteState = st.state || 'stopped';
+    store.frontendRemoteURL = st.url || '';
+    store.frontendRemoteError = st.error || '';
+    store.frontendRemoteProgress = st.progress || '';
+    store.frontendRemoteConnections = st.connections || 0;
+    store.frontendRemoteExpiry = st.certificateExpiry || '';
+    renderRemoteAccessStatus();
+}
+
+/** 按需安排轮询：申请证书/连接中/重连中每秒刷新一次，稳定后停止 */
+function scheduleRemoteStatusPoll() {
+    if (remoteStatusTimer) {
+        clearTimeout(remoteStatusTimer);
+        remoteStatusTimer = null;
+    }
+    if (isRemoteTransitional()) {
+        remoteStatusTimer = setTimeout(() => { checkRemoteAccessStatus(); }, 1000);
+    }
+}
+
+/** 查询远程访问状态（桌面端使用；Web 端直接跳过） */
+export async function checkRemoteAccessStatus() {
+    if (!isDesktopRuntime()) return;
+    if (remoteStatusTimer) {
+        clearTimeout(remoteStatusTimer);
+        remoteStatusTimer = null;
+    }
+    try {
+        const st = await api.GetRemoteAccessStatus();
+        applyRemoteAccessStatus(st);
+    } catch (_) { /* 忽略调用失败，保留当前界面状态 */ }
+    scheduleRemoteStatusPoll();
+}
+
+/** 切换远程访问开关 */
+export async function toggleRemoteAccess() {
+    if (!isDesktopRuntime()) return;
+    try {
+        const st = store.frontendRemoteRunning
+            ? await api.StopRemoteAccess()
+            : await api.StartRemoteAccess();
+        applyRemoteAccessStatus(st);
+        if (st && st.error) {
+            showToast('远程访问失败: ' + st.error, 'error');
+        } else if (st && st.state === 'stopped') {
+            showToast('远程访问已关闭', 'info');
+        }
+    } catch (e) {
+        showApiError('远程访问操作失败: ', e);
+    }
+    scheduleRemoteStatusPoll();
+}
+
+/** 重置隧道（删除中继隧道与本地身份，下次开启重新申请） */
+export async function resetRemoteAccess() {
+    if (!isDesktopRuntime()) return;
+    try {
+        const st = await api.ResetRemoteAccess();
+        applyRemoteAccessStatus(st);
+        if (st && st.error) {
+            showToast('重置隧道失败: ' + st.error, 'error');
+        } else {
+            showToast('隧道已重置', 'success');
+        }
+    } catch (e) {
+        showApiError('重置隧道失败: ', e);
+    }
+    checkRemoteAccessStatus();
+}
+
 /** 启动页面 Web 服务 */
 export async function startFrontendWeb() {
     if (!isDesktopRuntime()) return;
@@ -691,6 +853,7 @@ export async function startFrontendWeb() {
         showApiError('Web服务启动失败: ', e);
     }
     checkFrontendWebStatus();
+    checkRemoteAccessStatus();
 }
 
 /** 停止页面 Web 服务 */
@@ -706,6 +869,7 @@ export async function stopFrontendWeb() {
         showApiError('Web服务停止失败: ', e);
     }
     checkFrontendWebStatus();
+    checkRemoteAccessStatus();
 }
 
 /** 启停页面 Web 服务（供配置弹窗开关调用）。

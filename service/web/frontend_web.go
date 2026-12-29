@@ -1,6 +1,7 @@
 package web
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,7 +35,7 @@ type frontendWebSession struct {
 }
 
 var (
-	frontendWebMu   sync.Mutex
+	frontendWebMu    sync.Mutex
 	frontendCurrent  *frontendWebSession
 	frontendLastHost = "127.0.0.1"
 	frontendLastPort = 8081
@@ -93,6 +95,16 @@ func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int
 	}()
 
 	return model.WebResult{Running: true, Success: true, URL: url, Health: "在线", Password: actualPassword}
+}
+
+// FrontendWebListen 返回当前运行中的页面 Web 服务监听地址与端口。
+func FrontendWebListen() (host string, port int, running bool) {
+	frontendWebMu.Lock()
+	defer frontendWebMu.Unlock()
+	if frontendCurrent == nil {
+		return "", 0, false
+	}
+	return frontendLastHost, frontendLastPort, true
 }
 
 // FrontendWebRunning 返回页面 Web 服务当前是否正在运行（桌面端用于判断能否修改配置/密码）。
@@ -217,8 +229,149 @@ func newFrontendWebHandler(frontendFS fs.FS, bridge FrontendWebBridge) http.Hand
 	// 原始文件读取：支持 Range，供视频/音频预览边下边播（同样要求已登录）。
 	mux.HandleFunc("/files/raw", requireAuth(filebrowser.ServeRawFile))
 	// 页面与静态资源无需登录：前端加载后再显示登录界面并拦截业务请求
-	mux.Handle("/", http.FileServer(http.FS(frontendFS)))
-	return mux
+	mux.Handle("/", newStaticFileHandler(frontendFS))
+	// 静态资源与 JSON 响应走 gzip：远程访问经中继转发时显著减少传输字节
+	return gzipMiddleware(mux)
+}
+
+// newStaticFileHandler 包装静态文件服务并附带缓存头：
+//   - index.html 每次校验（no-cache），避免应用更新后仍用旧入口页
+//   - 其它静态资源（JS/CSS/字体/预览库等）缓存 1 小时，二次打开页面不再重复走中继下载
+func newStaticFileHandler(frontendFS fs.FS) http.Handler {
+	fileServer := http.FileServer(http.FS(frontendFS))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cacheControl := "public, max-age=600"
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			cacheControl = "no-cache"
+		}
+		fileServer.ServeHTTP(&cacheHeaderWriter{ResponseWriter: w, cacheControl: cacheControl}, r)
+	})
+}
+
+// cacheHeaderWriter 只对成功响应/304 写入 Cache-Control，404 等错误响应不缓存。
+type cacheHeaderWriter struct {
+	http.ResponseWriter
+	cacheControl string
+	wroteHeader  bool
+}
+
+func (w *cacheHeaderWriter) WriteHeader(status int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		if (status >= 200 && status < 300) || status == http.StatusNotModified {
+			w.Header().Set("Cache-Control", w.cacheControl)
+		}
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *cacheHeaderWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *cacheHeaderWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// gzipWriter 对可压缩的响应做 gzip 压缩，按 Content-Type 决定是否压缩。
+type gzipWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+	compress    bool
+	gz          *gzip.Writer
+}
+
+func isCompressibleContentType(ct string) bool {
+	ct = strings.ToLower(strings.TrimSpace(ct))
+	if i := strings.Index(ct, ";"); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	switch ct {
+	case "text/html", "text/css", "text/plain", "text/javascript", "text/xml",
+		"application/javascript", "application/x-javascript", "application/json",
+		"application/xml", "image/svg+xml", "application/xhtml+xml":
+		return true
+	}
+	return strings.HasPrefix(ct, "text/")
+}
+
+func (w *gzipWriter) WriteHeader(status int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	ct := w.Header().Get("Content-Type")
+	// 206 部分响应（Range）、204/304 无实体响应不压缩；已有 Content-Encoding 也不重复压缩
+	if status >= 200 && status != http.StatusNoContent && status != http.StatusNotModified && status != http.StatusPartialContent &&
+		w.Header().Get("Content-Encoding") == "" && isCompressibleContentType(ct) {
+		w.compress = true
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Del("Content-Length")
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *gzipWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		if w.Header().Get("Content-Type") == "" {
+			w.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.compress {
+		if w.gz == nil {
+			w.gz = gzip.NewWriter(w.ResponseWriter)
+		}
+		return w.gz.Write(p)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *gzipWriter) Flush() {
+	if w.gz != nil {
+		_ = w.gz.Flush()
+	}
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *gzipWriter) Close() error {
+	if w.gz != nil {
+		err := w.gz.Close()
+		w.gz = nil
+		return err
+	}
+	return nil
+}
+
+// Unwrap 让 http.ResponseController 等能访问底层 ResponseWriter。
+func (w *gzipWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// gzipMiddleware 对静态资源与 JSON 响应做 gzip 压缩。
+// SSE（/events）、原始文件读取（/files/raw）、Range/HEAD 请求不压缩，避免破坏流式与断点续传。
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/events" || strings.HasPrefix(r.URL.Path, "/files/raw") ||
+			r.Method == http.MethodHead || r.Header.Get("Range") != "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 对可能压缩的响应统一声明 Vary，确保压缩/未压缩版本不会混用缓存
+		w.Header().Add("Vary", "Accept-Encoding")
+		if !strings.Contains(strings.ToLower(r.Header.Get("Accept-Encoding")), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gw := &gzipWriter{ResponseWriter: w}
+		defer gw.Close()
+		next.ServeHTTP(gw, r)
+	})
 }
 
 // webForbiddenMethods 是 Web 端（浏览器/手机页面）禁止调用的后端方法。
@@ -229,12 +382,25 @@ var webForbiddenMethods = map[string]bool{
 	"StopFrontendWeb":        true,
 	"GetFrontendWebStatus":   true,
 	"SetFrontendWebPassword": true,
+	"StartRemoteAccess":      true,
+	"StopRemoteAccess":       true,
+	"GetRemoteAccessStatus":  true,
+	"ResetRemoteAccess":      true,
 }
 
 func (h *frontendWebHandler) handleAppCall(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
-	var payload struct{ Method string `json:"method"`; Args []json.RawMessage `json:"args"` }
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil { http.Error(w, fmt.Sprintf("bad request: %v", err), http.StatusBadRequest); return }
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var payload struct {
+		Method string            `json:"method"`
+		Args   []json.RawMessage `json:"args"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, fmt.Sprintf("bad request: %v", err), http.StatusBadRequest)
+		return
+	}
 	// Web 端禁止配置页面 Web 服务本身（启停/状态/密码），只允许桌面端操作
 	if webForbiddenMethods[payload.Method] {
 		authWriteJSON(w, http.StatusForbidden, map[string]string{"error": "该操作仅支持在桌面端执行"})
@@ -242,13 +408,20 @@ func (h *frontendWebHandler) handleAppCall(w http.ResponseWriter, r *http.Reques
 	}
 	result, err := h.bridge.AppCall(payload.Method, payload.Args)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if err != nil { w.WriteHeader(http.StatusBadRequest); _ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()}); return }
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(result)
 }
 
 func (h *frontendWebHandler) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
-	if !ok { http.Error(w, "streaming unsupported", http.StatusInternalServerError); return }
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -272,7 +445,9 @@ func (h *frontendWebHandler) handleEvents(w http.ResponseWriter, r *http.Request
 			}
 			flusher.Flush()
 		case event, ok := <-ch:
-			if !ok { return }
+			if !ok {
+				return
+			}
 			_, _ = io.WriteString(w, opencode.FormatBrowserSSE(event))
 			flusher.Flush()
 		}

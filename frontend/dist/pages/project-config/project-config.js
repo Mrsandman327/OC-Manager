@@ -11,6 +11,7 @@ import { fileBrowserHighlightCode } from '../filebrowser/preview.js';
 import { sanitizeMarkedHtml } from '../../core/sanitize.js';
 import { formatApiError } from '../../core/v2compat.js';
 import { showConfirm, showPrompt } from '../../core/dialog.js';
+import { ensureCodeEditorLib } from '../../core/lazylibs.js';
 import { buttonHtml } from '../../components/button/button.js';
 import { emptyHtml } from '../../components/empty/empty.js';
 
@@ -662,7 +663,7 @@ export function editorGoBack() {
 // 编辑模式（纯 textarea，无行号）
 // ============================
 
-export function switchToEditMode(fileName, content) {
+export async function switchToEditMode(fileName, content) {
     var body = document.getElementById('projectConfigBody');
     window._projectConfig.editingFile.content = content;
     window._projectConfig.editorInitialContent = content;
@@ -682,6 +683,23 @@ export function switchToEditMode(fileName, content) {
         '<div class="pc-editor-cm-wrap"><div class="pc-code-editor" id="pcCodeEditor"></div></div>' +
     '</div>';
 
+    // CodeMirror 懒加载：首次进入编辑模式时才下载（约 1.8MB）
+    var mountBeforeLoad = document.getElementById('pcCodeEditor');
+    // 加载期间先禁用工具栏，避免按钮尚未绑定事件时看起来可点却无响应
+    var toolbarEl = body.querySelector('.pc-editor-toolbar');
+    if (toolbarEl) {
+        toolbarEl.style.pointerEvents = 'none';
+        toolbarEl.style.opacity = '0.6';
+    }
+    try {
+        await ensureCodeEditorLib();
+    } catch (_) { /* 加载失败时走下方 textarea 回退 */ }
+    // 加载期间可能已离开编辑页或切换到另一个文件：原挂载点脱离文档则返回
+    if (!mountBeforeLoad || !mountBeforeLoad.isConnected) return;
+    if (toolbarEl && toolbarEl.isConnected) {
+        toolbarEl.style.pointerEvents = '';
+        toolbarEl.style.opacity = '';
+    }
     if (!createProjectConfigEditor(fileName, content)) {
         body.innerHTML = '<div class="pc-editor">' +
             '<div class="pc-editor-toolbar">' +

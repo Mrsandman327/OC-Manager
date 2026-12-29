@@ -7,6 +7,7 @@
 // 模块导入（依赖关系显式声明）
 // ============================
 import { isBrowserRuntimeForMain, showToast, showApiError, isDesktopRuntime, loadWailsRuntime, bindOverlayClose } from './core/utils.js';
+import { preloadHeavyLibsInBackground } from './core/lazylibs.js';
 import { enhanceSwitches } from './components/switch/switch.js';
 import { enhanceModals } from './components/modal/modal.js';
 // 自定义元素（Shadow DOM）组件：导入即注册，模板里直接写标签
@@ -33,7 +34,8 @@ import {
 import {
     applyProxyConfig, updateProxyPreview, addUserEnvRow,
     copyFrontendWebUrl, persistFrontendWebConfigFromInputs, persistFrontendWebPasswordFromInput,
-    loadFrontendWebConfigToInputs, checkFrontendWebStatus, ensureLanIPv4,
+    loadFrontendWebConfigToInputs, checkFrontendWebStatus, checkRemoteAccessStatus,
+    ensureLanIPv4,
 } from './pages/chat/config.js';
 import {
     toggleWeb, checkWebStatus, loadServiceStatus, launchTerminal,
@@ -432,8 +434,11 @@ function initMain() {
     loadSkillsData();
     checkWebStatus();
     checkFrontendWebStatus();
+    checkRemoteAccessStatus();
     // 启动时探测本机局域网 IPv4（缓存供 Web 服务监听地址默认值与二维码使用；失败不影响启动）
     ensureLanIPv4();
+    // 首屏初始化后，在浏览器空闲时后台预加载 CodeMirror / Office 预览库，避免打开文件浏览器时现下卡住
+    preloadHeavyLibsInBackground();
 
     // 侧问面板（/btw）：绑定面板与悬浮按钮事件（需 #btwModal DOM 就绪）
     bindBtwPanelEvents();
