@@ -17,6 +17,9 @@ export const store = {
     frontendWebURL: '',
     /** opencode serve 是否正在运行 */
     webRunning: false,
+    /** 服务启停操作进行中的方向：'' | 'starting' | 'stopping'。
+     *  按钮等待态按该字段渲染，避免中间状态刷新把按钮覆盖回旧文案。 */
+    webPending: '',
     /** 页面 Web 服务是否正在运行 */
     frontendWebRunning: false,
     /** 页面 Web 服务远程访问（OpenTunnel 隧道）是否开启 */

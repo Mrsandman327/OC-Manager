@@ -679,15 +679,17 @@ export async function stopWeb() {
 /** 启动/停止二合一开关：按当前运行状态决定调 startWeb 或 stopWeb */
 export function toggleWeb() {
     const btn = document.getElementById('btnToggleWeb');
-    if (!btn || btn.disabled) return;
-    btn.disabled = true;
-    btn.dataset.mode = store.webRunning ? 'stop' : 'start';
-    // 组件模式：loading 显示转圈，文字只换文案
-    btn.loading = true;
-    btn.textContent = store.webRunning ? '停止中...' : '启动中...';
-    const task = store.webRunning ? stopWeb() : startWeb();
+    // 启停操作进行中：按钮已禁用，这里再兜一层，避免重复触发
+    if (!btn || btn.disabled || store.webPending) return;
+    const stopping = !!store.webRunning;
+    // 先记录方向中间态，再统一经 updateWebUI 渲染等待态；
+    // 启动/停止在途期间任何状态刷新调用 updateWebUI 都会保持该等待态，不会把按钮改回旧文案。
+    store.webPending = stopping ? 'stopping' : 'starting';
+    updateWebUI();
+    const task = stopping ? stopWeb() : startWeb();
     task.finally(() => {
-        // 按钮状态由 updateWebUI 统一恢复（含文案/样式切换）
+        // 清除中间态后由 updateWebUI 按最终运行状态恢复按钮
+        store.webPending = '';
         updateWebUI();
     });
 }
@@ -746,8 +748,23 @@ export function updateWebUI() {
     const btnAttach = document.getElementById('btnAttachFile');
 
     if (btnToggle) {
-        // 二合一按钮：运行态显示「停止」（danger 样式），停止态显示「启动」（主操作样式）
-        if (store.webRunning) {
+        // 启停操作进行中：优先按方向渲染等待态，不受 store.webRunning 的中间异步刷新影响
+        if (store.webPending === 'starting') {
+            btnToggle.disabled = true;
+            btnToggle.dataset.mode = 'start';
+            btnToggle.icon = 'i-play';
+            btnToggle.textContent = '启动中...';
+            btnToggle.variant = 'primary';
+            btnToggle.loading = true;
+        } else if (store.webPending === 'stopping') {
+            btnToggle.disabled = true;
+            btnToggle.dataset.mode = 'stop';
+            btnToggle.icon = 'i-square';
+            btnToggle.textContent = '停止中...';
+            btnToggle.variant = 'danger';
+            btnToggle.loading = true;
+        } else if (store.webRunning) {
+            // 二合一按钮：运行态显示「停止」（danger 样式），停止态显示「启动」（主操作样式）
             btnToggle.disabled = false;
             btnToggle.dataset.mode = 'stop';
             // 用组件属性切换图标与配色，不再依赖 innerHTML + classList
