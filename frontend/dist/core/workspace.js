@@ -10,7 +10,7 @@
 
 import { store, ACTIVE_WORKSPACE_KEY } from './state.js';
 import { api } from './apicall.js';
-import { showToast, isDesktopRuntime } from './utils.js';
+import { showToast, isDesktopRuntime, bindOverlayClose } from './utils.js';
 import { clearClientUI } from '../pages/chat/service.js';
 import { renderTabsBar } from '../pages/chat/tabs.js';
 import { resetSessionViewState } from '../pages/chat/session.js';
@@ -837,12 +837,13 @@ function bindEvents() {
         }
     });
 
+    // 点击遮罩关闭：复用 bindOverlayClose，要求 mousedown 与 mouseup 都发生在遮罩本身，
+    // 避免在弹窗内按下、拖到外部松开时误关闭弹窗
+    bindOverlayClose(document.getElementById('wsManageOverlay'), () => closeOverlay('wsManageOverlay'));
+    bindOverlayClose(document.getElementById('wsLoginOverlay'), () => closeOverlay('wsLoginOverlay'));
+
     document.getElementById('wsRoot')?.addEventListener('click', (e) => {
         if (!(e.target instanceof Element)) return;
-        if (e.target.classList.contains('ws-overlay')) {
-            closeOverlay(e.target.id);
-            return;
-        }
         const closer = e.target.closest('[data-ws-close]');
         if (closer) {
             closeOverlay(closer.dataset.wsClose);
