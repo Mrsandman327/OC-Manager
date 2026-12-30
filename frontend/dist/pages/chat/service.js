@@ -10,7 +10,7 @@
 
 import { api } from '../../core/apicall.js';
 import { buttonHtml } from '../../components/button/button.js';
-import { store, currentDir } from '../../core/state.js';
+import { store, currentDir, isRemoteWorkspaceActive } from '../../core/state.js';
 import { showToast, showApiError, escapeHtml, getActiveMessagesEl, updateModelInfo, setRefreshServiceStatusHandler, mcpState, mcpRetryShouldStop, refreshTodoPanel } from '../../core/utils.js';
 import { getNetworkConfig } from './config.js';
 import { startEventStream, refreshSessionStatusFromActive } from './events.js';
@@ -124,6 +124,15 @@ export async function loadServiceStatus() {
 // 而不是「当前会话目录」，可以让这些状态在**服务启动/连接后立即取到**，且与是否打开会话解耦。
 // 停止服务时清空，下次启动重新解析。
 let serviceDefaultDir = '';
+
+// 工作区切换：清空默认 location 缓存并终止 MCP/插件重试链。
+// 否则会拿上一个工作区的目录（例如本机的 C:\Users\...）向远端节点请求 /api/agent、/api/model，
+// 远端对该路径返回空列表，导致 Agent/Model 选择器没有选项并反复重试。
+window.addEventListener('oc-workspace-switching', () => {
+    serviceDefaultDir = '';
+    mcpPluginRetryGen++;
+    clearTimeout(mcpPluginRetryTimer);
+});
 
 async function resolveServiceDefaultDir() {
     if (serviceDefaultDir) return serviceDefaultDir;
@@ -696,6 +705,10 @@ export function toggleWeb() {
 
 /** 在外部 Windows Terminal 中打开 opencode 终端 */
 export async function launchTerminal() {
+    if (isRemoteWorkspaceActive()) {
+        showToast('远端工作区不支持在当前本机打开终端', 'info');
+        return;
+    }
     try {
         const dir = await api.OpenDirectoryDialog();
         if (!dir) return;

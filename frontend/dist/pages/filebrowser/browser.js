@@ -6,7 +6,7 @@
 // ============================================================
 
 import { api } from '../../core/apicall.js';
-import { store } from '../../core/state.js';
+import { store, isRemoteWorkspaceActive } from '../../core/state.js';
 import { showToast, escapeHtml, showApiError, isDesktopRuntime, copyToClipboard } from '../../core/utils.js';
 import { showConfirm, showPrompt } from '../../core/dialog.js';
 import { dirname } from '../../core/path.js';
@@ -2223,6 +2223,11 @@ function showFileBrowserContextMenu(e, target) {
                     showToast('复制路径失败', 'error');
                 });
             } else if (action === 'reveal') {
+                // 远端工作区的文件在远端机器上，无法在本机文件管理器中打开
+                if (isRemoteWorkspaceActive()) {
+                    showToast('远端工作区不支持在本机文件管理器中打开，请在文件浏览器中查看', 'info');
+                    return;
+                }
                 // 在系统文件管理器中打开：目录直接打开，文件打开所在目录并选中
                 Promise.resolve(
                     api.RevealInFileManager(fileBrowserAbsolutePath(target.path), target.type === 'dir')

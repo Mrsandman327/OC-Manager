@@ -49,6 +49,15 @@ let agentModelRetryAttempt = 0;
 let agentModelRetryTimer = 0;
 let agentModelLastCounts = { agents: -1, models: -1 };
 
+// 工作区切换：清空选择器重试定时器与计数，避免上一个工作区（或旧目录）的延迟重试
+// 在新工作区继续触发重建下拉框，导致选择器在「有值/默认」间抖动
+window.addEventListener('oc-workspace-switching', () => {
+    clearTimeout(agentModelRetryTimer);
+    agentModelRetryTimer = 0;
+    agentModelRetryAttempt = 0;
+    agentModelLastCounts = { agents: -1, models: -1 };
+});
+
 /** 加载 Agent/Model 下拉选择器（从 API 获取可用列表）
  *  @param {string} dir  目录（v2 的 agent 列表按 location 取）
  *  @param {boolean} [force] 为 true 时忽略「同目录已加载」守卫强制重拉

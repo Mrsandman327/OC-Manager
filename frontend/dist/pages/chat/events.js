@@ -177,6 +177,32 @@ export function parseEventPayload(raw) {
     } catch { return { type: 'raw', data: raw }; }
 }
 
+/** 处理远端工作区事件：由当前端 Go 后端转发，载荷为 { workspaceId, name, data }。
+ *  只处理当前激活工作区的事件，避免其他远端节点的事件串入当前界面。 */
+function handleWorkspaceEvent(raw) {
+    let payload;
+    try {
+        payload = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch (_) {
+        return;
+    }
+    if (!payload || !payload.workspaceId) return;
+    if (payload.workspaceId !== (store.activeWorkspaceId || 'local')) return;
+    const name = payload.name || '';
+    const data = payload.data;
+    if (name === 'oc-event') {
+        resetEventRecovery();
+        dispatchV2Event(parseEventPayload(data));
+    } else if (name === 'oc-event-error') {
+        showThrottledToast('es-error', '事件流异常: ' + data, 'error');
+        scheduleEventStreamRecovery();
+    } else if (name === 'sse-lagged') {
+        showThrottledToast('es-lagged', '事件流已重连，正在补齐消息...', 'warning');
+        loadMessages();
+        refreshSessionStatusFromActive(store.currentSessionId);
+    }
+}
+
 /** 启动 SSE 事件流连接（Wails v3 事件 / 浏览器 EventSource 双模式） */
 export function startEventStream() {
     if (isDesktopRuntime() && !startEventStream.bound) {
@@ -185,16 +211,24 @@ export function startEventStream() {
         startEventStream.bound = true;
         loadWailsRuntime().then((rt) => {
             rt.Events.On('oc-event', (ev) => {
+                // 本地事件只属于本机工作区：激活的是远端工作区时忽略，避免串台
+                if ((store.activeWorkspaceId || 'local') !== 'local') return;
                 resetEventRecovery();
                 dispatchV2Event(parseEventPayload(ev.data));
             });
             rt.Events.On('oc-event-error', (ev) => {
+                if ((store.activeWorkspaceId || 'local') !== 'local') return;
                 showThrottledToast('es-error', '事件流异常: ' + ev.data, 'error');
                 scheduleEventStreamRecovery();
+            });
+            // 远端工作区事件（当前端后端转发，带 workspaceId）
+            rt.Events.On('oc-workspace-event', (ev) => {
+                handleWorkspaceEvent(ev.data);
             });
             // 后端重连成功（或浏览器端缓冲溢出）时通知补齐：
             // 断线期间的增量事件已丢失，必须全量拉一次，否则卡片停在残缺状态。
             rt.Events.On('sse-lagged', () => {
+                if ((store.activeWorkspaceId || 'local') !== 'local') return;
                 showThrottledToast('es-lagged', '事件流已重连，正在补齐消息...', 'warning');
                 loadMessages();
                 // 断线期间可能丢了 idle 事件：同时用 active 快照纠偏当前会话状态
@@ -210,17 +244,25 @@ export function startEventStream() {
         const es = new EventSource('/events');
         startEventStream.eventSource = es;
         es.addEventListener('oc-event', (event) => {
+            // 本地事件只属于本机工作区：激活的是远端工作区时忽略，避免串台
+            if ((store.activeWorkspaceId || 'local') !== 'local') return;
             resetEventRecovery();
             dispatchV2Event(parseEventPayload(event.data));
         });
         es.addEventListener('oc-event-error', (event) => {
+            if ((store.activeWorkspaceId || 'local') !== 'local') return;
             showThrottledToast('es-error', '事件流异常: ' + (event.data || '连接已断开'), 'error');
             scheduleEventStreamRecovery();
+        });
+        // 远端工作区事件（当前端后端转发，带 workspaceId）
+        es.addEventListener('oc-workspace-event', (event) => {
+            handleWorkspaceEvent(event.data);
         });
         // 服务端缓冲溢出、客户端即将被剔除前发来的显式通知：
         // 说明这段时间的事件已丢失，缓存可能残缺（缺正文/思考 part），
         // 必须主动全量补齐一次，否则界面会一直停在残缺状态。
         es.addEventListener('sse-lagged', () => {
+            if ((store.activeWorkspaceId || 'local') !== 'local') return;
             showThrottledToast('es-lagged', '事件流出现延迟，正在补齐消息...', 'warning');
             loadMessages();
             // 事件丢失后同时用 active 快照纠偏运行状态，避免按钮卡在错误状态

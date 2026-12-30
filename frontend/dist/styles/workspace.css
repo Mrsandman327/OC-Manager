@@ -1,0 +1,195 @@
+/* ============================================================
+   多工作区：侧栏切换器、工作区菜单、管理弹窗与登录弹窗
+   视觉对齐现有应用：侧栏 .nav-item 风格、modal-card 三段式弹窗、
+   oc-input / oc-button 组件，颜色全部取自 styles/tokens.css
+   ============================================================ */
+
+/* 侧栏顶部的工作区切换器：对齐 .nav-item 的尺寸、圆角与悬停色 */
+.ws-switcher {
+    padding: 0 0 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+.ws-switch-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+    /* 与 .nav-item 相同的过渡，折叠/展开时文字、间距与头像平滑联动 */
+    transition: all var(--transition, 0.18s ease);
+}
+.ws-switch-btn:hover { background: var(--bg-sidebar-hover); }
+.ws-avatar {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 12px;
+    background: var(--accent-glow, rgba(0, 102, 204, 0.15));
+    color: var(--accent);
+    transition: all var(--transition, 0.18s ease);
+}
+.ws-avatar.remote { background: var(--warning-bg, rgba(255, 149, 0, 0.12)); color: var(--warning, #b45309); }
+/* 与 .nav-label 同款淡出 + 收窄过渡（不用 display:none 硬切） */
+.ws-switch-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    overflow: hidden;
+    opacity: 1;
+    max-width: 200px;
+    transition: opacity 0.16s ease, max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ws-switch-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-switch-status { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-switch-chevron {
+    color: var(--text-muted);
+    font-size: 10px;
+    flex-shrink: 0;
+    width: 10px;
+    text-align: center;
+    overflow: hidden;
+    opacity: 1;
+    transition: opacity 0.16s ease, width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 状态点 */
+.ws-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; display: inline-block; }
+.ws-dot.online { background: var(--success, #34c759); }
+.ws-dot.pending { background: var(--warning, #ff9f0a); }
+.ws-dot.offline { background: var(--danger, #ff3b30); }
+
+/* 折叠态：与 .sidebar.collapsed .nav-item 一致，只显示头像 + 状态点 */
+.ws-fold-dot {
+    display: inline-block;
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--bg-sidebar);
+    box-sizing: content-box;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+}
+.sidebar.collapsed .ws-switch-text { opacity: 0; max-width: 0; }
+.sidebar.collapsed .ws-switch-chevron { opacity: 0; width: 0; }
+.sidebar.collapsed .ws-switch-btn { justify-content: center; padding: 8px 6px; gap: 0; }
+.sidebar.collapsed .ws-fold-dot { opacity: 1; }
+
+/* 工作区下拉菜单（挂在 body，position: fixed，风格对齐现有弹出菜单） */
+.ws-menu {
+    position: fixed;
+    z-index: 3000;
+    width: 268px;
+    max-width: calc(100vw - 16px);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    /* 与现有右键菜单一致的轻量阴影，不抢工作区内容的层级 */
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+    padding: 4px;
+    display: none;
+}
+.ws-menu.open { display: block; }
+.ws-menu-head { font-size: 11px; color: var(--text-muted); padding: 5px 10px 4px; letter-spacing: .2px; }
+.ws-option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+}
+.ws-option:hover { background: var(--bg-card-hover); }
+.ws-option-avatar {
+    width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600;
+    background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border);
+}
+.ws-option.remote .ws-option-avatar { background: var(--accent-glow, rgba(0,102,204,.15)); color: var(--accent); border-color: transparent; }
+.ws-option-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ws-option-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-badge {
+    font-size: 9.5px; font-weight: 500; padding: 0 5px; border-radius: 999px;
+    background: var(--bg-secondary); color: var(--text-muted); border: 1px solid var(--border);
+    flex-shrink: 0;
+}
+.ws-option-sub { font-size: 10.5px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-option-check { color: var(--accent); font-size: 12px; width: 16px; text-align: center; flex-shrink: 0; }
+.ws-menu-sep { height: 1px; background: var(--border); margin: 4px 8px; }
+.ws-menu-manage {
+    display: flex; align-items: center; gap: 9px; width: 100%;
+    padding: 7px 8px; border-radius: 6px; border: 0; background: transparent;
+    color: var(--text-secondary); font-size: 12.5px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.ws-menu-manage:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.ws-menu-manage-icon {
+    width: 26px; height: 26px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-secondary);
+}
+.ws-menu-manage-icon svg { width: 15px; height: 15px; display: block; }
+.ws-menu-manage:hover .ws-menu-manage-icon { color: var(--text-primary); }
+
+/* 弹窗：复用 components/modal/modal.css 的三段式外壳；这里只控制显隐与宽度 */
+.modal-overlay.ws-overlay { display: none; z-index: 320; }
+.modal-overlay.ws-overlay.open { display: flex; }
+.ws-manage-modal { width: 560px; max-width: calc(100vw - 32px); }
+.ws-login-modal { width: 400px; max-width: calc(100vw - 32px); }
+.ws-modal-desc { margin: 0 0 14px; color: var(--text-muted); font-size: 11.5px; line-height: 1.6; }
+.ws-section-title { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin: 0 0 8px; }
+.ws-sep { height: 1px; background: var(--border); margin: 14px 0; }
+
+/* 已有工作区列表行 */
+.ws-node-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
+    margin-bottom: 8px; background: var(--bg-card);
+}
+.ws-node-row:last-child { margin-bottom: 0; }
+.ws-node-avatar {
+    width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600;
+    background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border);
+}
+.ws-node-avatar.remote { background: var(--accent-glow, rgba(0,102,204,.15)); color: var(--accent); border-color: transparent; }
+.ws-node-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ws-node-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-node-addr { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-node-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ws-chip {
+    font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border); white-space: nowrap;
+}
+
+/* 表单（oc-input 负责输入框外观，这里只负责间距与提示） */
+.ws-form .field { margin-bottom: 12px; }
+.ws-hint { font-size: 10.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.55; }
+.ws-form-status { font-size: 11px; min-height: 18px; margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.ws-form-status.ok { color: var(--success, #34c759); }
+.ws-form-status.err { color: var(--danger, #ff3b30); }
+.ws-form-status.busy { color: var(--text-muted); }

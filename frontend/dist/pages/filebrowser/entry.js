@@ -6,7 +6,7 @@
 //          因此这里必须自带文件浏览器所需的全部绑定。
 // ============================================================
 
-import { store } from '../../core/state.js';
+import { store, ACTIVE_WORKSPACE_KEY } from '../../core/state.js';
 // 主题模块在模块求值时就会应用 localStorage 中保存的主题（data-theme），
 // 独立窗口不加载 main.js，必须在这里显式引入，否则始终使用默认暗色。
 import { THEME_KEY } from '../../core/theme.js';
@@ -97,7 +97,17 @@ export function bindFileBrowserEvents() {
 export function initStandaloneFileBrowser() {
     // 独立文件浏览器窗口不经过 main.js，这里同样在空闲时后台预加载编辑器/预览库
     preloadHeavyLibsInBackground();
-    function run() {
+
+    /** 独立窗口恢复主窗口当前激活的工作区：否则远端工作区的文件操作会静默打到本机。
+     *  只从 localStorage 恢复 ID；节点不存在或校验失败时都保留原 ID（fail-closed），
+     *  宁可请求失败也不回退本机，避免用远端路径误操作本机文件系统。 */
+    async function restoreStandaloneWorkspace() {
+        let saved = 'local';
+        try { saved = localStorage.getItem(ACTIVE_WORKSPACE_KEY) || 'local'; } catch (_) {}
+        store.activeWorkspaceId = saved || 'local';
+    }
+
+    async function run() {
         document.documentElement.classList.add('standalone-file-browser-mode');
         var modal = document.getElementById('fileBrowserModal');
         if (modal) modal.classList.add('file-browser-standalone');
@@ -128,6 +138,7 @@ export function initStandaloneFileBrowser() {
                 window.open(href, '_blank');
             }
         }, true);
+        await restoreStandaloneWorkspace();
         var params = new URLSearchParams(window.location.search);
         var root = params.get('root') || '';
         var withGit = params.get('git') === '1';
@@ -137,8 +148,8 @@ export function initStandaloneFileBrowser() {
     // 入口分流脚本是 module（默认 defer），正常情况下 DOM 已就绪；
     // 兼容直接以 script 方式加载本文件的情形。
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', run, { once: true });
+        document.addEventListener('DOMContentLoaded', () => { void run(); }, { once: true });
     } else {
-        run();
+        void run();
     }
 }

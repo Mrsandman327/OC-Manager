@@ -9,6 +9,16 @@
 
 export const store = {
     // ============================
+    // 多工作区（本机 + 远端 OC）
+    // ============================
+    /** 工作区列表（后端 ListWorkspaces 返回，含连接状态，不含远端密码） */
+    workspaces: [],
+    /** 当前激活工作区 ID；local 表示本机工作区 */
+    activeWorkspaceId: 'local',
+    /** 工作区切换代数：每次切换递增，用于丢弃旧工作区的在途响应 */
+    workspaceEpoch: 0,
+
+    // ============================
     // Web 服务状态
     // ============================
     /** opencode serve 的访问 URL */
@@ -225,6 +235,9 @@ export const store = {
 /** 页面 Web 服务配置的 localStorage 键名 */
 export const FRONTEND_WEB_CONFIG_KEY = 'oc-frontend-web-config';
 
+/** 当前激活工作区 ID 的 localStorage 键名（主窗口与独立文件浏览器窗口共用） */
+export const ACTIVE_WORKSPACE_KEY = 'oc-manager-active-workspace';
+
 /**
  * 当前项目目录（用于 OpenCode v2 的 location[directory] 作用域）。
  *
@@ -234,6 +247,7 @@ export const FRONTEND_WEB_CONFIG_KEY = 'oc-frontend-web-config';
  * 因此这类请求必须带上当前会话目录；拿不到目录时调用方应**跳过请求**，
  * 绝不能让它们回落到默认 CWD，否则 home 会被误登记为项目。
  */
+
 export function currentDir() {
     const sid = store.currentSessionId;
     const map = store.sessionMap || {};
@@ -244,3 +258,8 @@ export function currentDir() {
     const dir = (info && info.directory) || store.agentModelSelectorsDir || '';
     return typeof dir === 'string' ? dir.trim() : '';
 }
+/** 当前激活工作区是否为远端工作区（供需要区分本机/远端交互的模块使用） */
+export function isRemoteWorkspaceActive() {
+    return (store.activeWorkspaceId || 'local') !== 'local';
+}
+

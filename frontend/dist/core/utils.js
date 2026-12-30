@@ -24,6 +24,8 @@ export const $$ = (sel) => document.querySelectorAll(sel);
  *  各模块 catch 中展示请求错误时统一调用，避免直接拼 e.message 丢掉
  *  v2 错误体里可读的 message（解析逻辑见 core/v2compat.js 的 formatApiError）。 */
 export function showApiError(prefix, e) {
+    // 切换工作区时旧工作区的在途请求会被标记为 WORKSPACE_CHANGED：属于正常现象，不弹错误提示
+    if (e && e.code === 'WORKSPACE_CHANGED') return;
     showToast((prefix || '') + formatApiError(e), 'error');
 }
 

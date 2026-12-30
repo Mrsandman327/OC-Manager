@@ -282,6 +282,21 @@ func TestWebHandlerAuthGateAndForbiddenMethods(t *testing.T) {
 		}
 	}
 
+	// WorkspaceCall 统一入口也不得绕过 Web 禁用方法（含嵌套调用）
+	for _, body := range []string{
+		`{"method":"WorkspaceCall","args":["local","StopFrontendWeb","[]"]}`,
+		`{"method":"WorkspaceCall","args":["local","SetFrontendWebPassword","[\"x\"]"]}`,
+		`{"method":"WorkspaceCall","args":["local","WorkspaceCall","[\"local\",\"StopFrontendWeb\",\"[]\"]"]}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/app-call", strings.NewReader(body))
+		req.AddCookie(session)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("WorkspaceCall 调用禁用方法应返回 403，body=%s 实际 %d", body, rec.Code)
+		}
+	}
+
 	// 会话 Cookie 失效后受保护接口重新返回 401
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
 	req.AddCookie(session)

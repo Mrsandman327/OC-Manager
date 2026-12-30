@@ -50,6 +50,13 @@ func emitToDesktop(name string, data any) {
 	}
 }
 
+// BroadcastFrontendEvent 向桌面端（Wails 事件）与浏览器端（SSE）两路广播一个自定义事件。
+// 供其它模块复用现有前端事件通道（如远端工作区事件转发）；data 为字符串。
+func BroadcastFrontendEvent(name, data string) {
+	emitToDesktop(name, data)
+	broadcastBrowserSSE(name, data)
+}
+
 const (
 	// browserSSEBufferSize 是每个浏览器 SSE 客户端的缓冲深度。
 	// 原值 32 在消息密集时（思考/正文/工具会产生大量 part 事件）极易被填满：

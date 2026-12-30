@@ -35,6 +35,7 @@ import (
 	"oc-manager/service/storage"
 	"oc-manager/service/tunnel"
 	"oc-manager/service/web"
+	"oc-manager/service/workspace"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -60,6 +61,10 @@ type App struct {
 	// 页面 Web 服务远程访问（OpenTunnel 隧道）管理器，首次使用时创建。
 	remoteTunnelMu sync.Mutex
 	remoteTunnel   *tunnel.Manager
+
+	// 多工作区远端节点管理器（首次使用时创建；管理远端 OC 连接与事件转发）。
+	workspaceMu  sync.Mutex
+	workspaceMgr *workspace.Manager
 
 	// skipOpenCodeStopOnExit：客户端自更新重启时置 true，退出时跳过停止 opencode 服务，
 	// 让独立 daemon 继续运行（新实例启动后自动发现并重连）。
@@ -95,6 +100,8 @@ func (e *eventEmitter) Emit(name string, data ...any) {
 // ServiceStartup 在应用启动时调用（v3 Service 生命周期，替代 v2 的 OnStartup）。
 func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	a.ctx = ctx
+	// 启动工作区管理器：加载已配置的远端节点并在后台探测连接
+	a.getWorkspaceManager()
 	return nil
 }
 
@@ -116,6 +123,7 @@ func (a *App) ServiceShutdown() error {
 		a.StopOpenCodeWeb()
 	}
 	a.StopFrontendWeb()
+	a.stopWorkspaceManager()
 	return nil
 }
 

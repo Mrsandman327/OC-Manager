@@ -15,6 +15,7 @@
 //   extra（未识别字段）仅展示提示，保存时不回传
 import { api } from '../../core/apicall.js';
 import { escapeHtml, showToast, showApiError, bindOverlayClose, isBrowserRuntimeForMain } from '../../core/utils.js';
+import { isRemoteWorkspaceActive } from '../../core/state.js';
 import { formatApiError } from '../../core/v2compat.js';
 import { showConfirm } from '../../core/dialog.js';
 // 目录选择：桌面端走系统对话框（可指定起始路径），Web 端走站内目录浏览器
@@ -820,7 +821,7 @@ export function initMcpConfig() {
         const current = (el.cwd.value || '').trim();
         const start = isAbsoluteDir(current) ? current : '';
         try {
-            const dir = isBrowserRuntimeForMain()
+            const dir = (isBrowserRuntimeForMain() || isRemoteWorkspaceActive())
                 ? await openDirBrowserModal(start)
                 : await api.OpenDirectoryDialogAt(start);
             if (dir) el.cwd.value = dir;

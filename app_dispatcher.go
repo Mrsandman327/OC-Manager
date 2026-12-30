@@ -632,6 +632,51 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 		return a.CancelAppUpdate(), nil
 	case "ApplyAppUpdate":
 		return a.ApplyAppUpdate(), nil
+	case "ListWorkspaces":
+		return a.ListWorkspaces(), nil
+	case "TestRemoteWorkspace":
+		var input model.RemoteWorkspaceInput
+		if err := decodeArgs(args, &input); err != nil {
+			return nil, err
+		}
+		return a.TestRemoteWorkspace(input), nil
+	case "AddRemoteWorkspace":
+		var input model.RemoteWorkspaceInput
+		if err := decodeArgs(args, &input); err != nil {
+			return nil, err
+		}
+		return a.AddRemoteWorkspace(input)
+	case "UpdateRemoteWorkspace":
+		var id string
+		var input model.RemoteWorkspaceInput
+		if err := decodeArgs(args, &id, &input); err != nil {
+			return nil, err
+		}
+		return a.UpdateRemoteWorkspace(id, input)
+	case "RemoveRemoteWorkspace":
+		var id string
+		if err := decodeArgs(args, &id); err != nil {
+			return nil, err
+		}
+		return nil, a.RemoveRemoteWorkspace(id)
+	case "LoginRemoteWorkspace":
+		var id, password string
+		if err := decodeArgs(args, &id, &password); err != nil {
+			return nil, err
+		}
+		return a.LoginRemoteWorkspace(id, password)
+	case "ReconnectRemoteWorkspace":
+		var id string
+		if err := decodeArgs(args, &id); err != nil {
+			return nil, err
+		}
+		return a.ReconnectRemoteWorkspace(id)
+	case "WorkspaceCall":
+		var workspaceID, method, callArgsJSON string
+		if err := decodeArgs(args, &workspaceID, &method, &callArgsJSON); err != nil {
+			return nil, err
+		}
+		return a.WorkspaceCall(workspaceID, method, callArgsJSON)
 	default:
 		return nil, fmt.Errorf("unsupported method: %s", method)
 	}

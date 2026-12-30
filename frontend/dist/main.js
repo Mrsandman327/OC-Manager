@@ -24,8 +24,9 @@ import './components/switch/switch.js';
 import './components/search/search.js';
 import { enhanceButtons } from './components/button/button.js';
 import { getTheme, setTheme } from './core/theme.js';
+import { initWorkspaceUI } from './core/workspace.js';
 import { api } from './core/apicall.js';
-import { store } from './core/state.js';
+import { store, isRemoteWorkspaceActive } from './core/state.js';
 import { formatApiError } from './core/v2compat.js';
 import {
     isMobileTreeMode, toggleMobileTree, closeMobileTree,
@@ -255,9 +256,10 @@ function initMain() {
     // MCP 连接器弹窗：绑定模型服务工具栏入口与表单交互（幂等）
     initMcpConfig();
 
-    // 附件：桌面端用 Wails 原生文件对话框拿绝对路径（file: URL 附件），Web 端仍走网页 input（data: URL）
+    // 附件：本机桌面端用 Wails 原生文件对话框拿绝对路径（file: URL 附件）；
+    // Web 端及远端工作区（远端 OpenCode 读不到本机绝对路径）走网页 input（data: URL）
     document.getElementById('btnAttachFile').addEventListener('click', async () => {
-        if (isDesktopRuntime()) {
+        if (isDesktopRuntime() && !isRemoteWorkspaceActive()) {
             try {
                 const files = await api.OpenFilesDialog();
                 if (Array.isArray(files) && files.length) {
@@ -421,30 +423,40 @@ function initMain() {
         }
     });
 
+    // 侧问面板（/btw）：绑定面板与悬浮按钮事件（需 #btwModal DOM 就绪）
+    bindBtwPanelEvents();
+
+    // 工作区初始化完成前跳过 app-ready 的初始检测，避免用尚未恢复的工作区发起请求
+    let workspaceReady = false;
     // Wails v3 窗口就绪（app-ready）→ 前端就绪后检测服务状态
     if (isDesktopRuntime()) {
         loadWailsRuntime().then((rt) => {
             rt.Events.On('app-ready', () => {
+                if (!workspaceReady) return;
                 checkWebStatus();
                 checkFrontendWebStatus();
             });
         }).catch(() => { /* 运行时加载失败时由下方初始检测兜底 */ });
     }
 
-    // 初始加载：立即检测一次；桌面模式另由 app-ready 事件补一次检测（幂等）
-    loadSkillsData();
-    checkWebStatus();
-    checkFrontendWebStatus();
-    checkRemoteAccessStatus();
-    // 按「应用启动时自动启动」偏好自动启动 Web 服务/远程访问（仅桌面端，失败不影响页面其余初始化）
-    autoStartFrontendServices().catch(() => {});
-    // 启动时探测本机局域网 IPv4（缓存供 Web 服务监听地址默认值与二维码使用；失败不影响启动）
-    ensureLanIPv4();
-    // 首屏初始化后，在浏览器空闲时后台预加载 CodeMirror / Office 预览库，避免打开文件浏览器时现下卡住
-    preloadHeavyLibsInBackground();
-
-    // 侧问面板（/btw）：绑定面板与悬浮按钮事件（需 #btwModal DOM 就绪）
-    bindBtwPanelEvents();
+    // 先完成多工作区初始化（恢复上次可用工作区），再执行原有初始数据加载，
+    // 确保初始接口调用打到正确的工作区（本机或远端 OC）。
+    initWorkspaceUI().catch((err) => {
+        console.warn('[workspace] 初始化失败，按本机工作区继续:', err);
+    }).then(() => {
+        workspaceReady = true;
+        // 初始加载：立即检测一次；桌面模式另由 app-ready 事件补一次检测（幂等）
+        loadSkillsData();
+        checkWebStatus();
+        checkFrontendWebStatus();
+        checkRemoteAccessStatus();
+        // 按「应用启动时自动启动」偏好自动启动 Web 服务/远程访问（仅桌面端，失败不影响页面其余初始化）
+        autoStartFrontendServices().catch(() => {});
+        // 启动时探测本机局域网 IPv4（缓存供 Web 服务监听地址默认值与二维码使用；失败不影响启动）
+        ensureLanIPv4();
+        // 首屏初始化后，在浏览器空闲时后台预加载 CodeMirror / Office 预览库，避免打开文件浏览器时现下卡住
+        preloadHeavyLibsInBackground();
+    });
 }
 
 if (document.readyState === 'loading') {

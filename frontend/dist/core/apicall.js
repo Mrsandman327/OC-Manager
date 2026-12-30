@@ -20,6 +20,53 @@ function loadDesktopBindings() {
     return desktopBindingsPromise;
 }
 
+/**
+ * 以下方法始终在当前本机执行，不做「切换后丢弃在途响应」处理：
+ *   - 工作区管理（管理对象是当前端自身的工作区配置）；
+ *   - 本机页面 Web 服务与远程访问（属于当前本机 OC Manager）；
+ *   - GetLanIPv4（本机 Web 服务局域网地址）。
+ */
+const WORKSPACE_EXEMPT_METHODS = new Set([
+    'ListWorkspaces', 'AddRemoteWorkspace', 'UpdateRemoteWorkspace', 'RemoveRemoteWorkspace',
+    'TestRemoteWorkspace', 'LoginRemoteWorkspace', 'ReconnectRemoteWorkspace',
+    'StartFrontendWeb', 'StopFrontendWeb', 'GetFrontendWebStatus', 'SetFrontendWebPassword',
+    'StartRemoteAccess', 'StopRemoteAccess', 'GetRemoteAccessStatus', 'ResetRemoteAccess',
+    'GetLanIPv4',
+    'OpenURL', 'OpenFilesDialog', 'LaunchWindowsTerminal', 'OpenFileBrowserWindow',
+]);
+
+/** 构造工作区切换后丢弃在途响应时抛出的错误（showApiError 会静默忽略） */
+function workspaceChangedError() {
+    const err = new Error('工作区已切换');
+    err.code = 'WORKSPACE_CHANGED';
+    return err;
+}
+
+/** 桌面端统一调用入口：WorkspaceCall(activeWorkspaceId, method, args) */
+async function callWorkspaceDesktop(method, args) {
+    // 必须在首个 await 之前快照工作区与 epoch：切换工作区时会同步触发一批调用
+    // （如 disposeTerminals 的 PtyDelete），若挂起后再读取会拿到新工作区的 ID/epoch，
+    // 导致旧工作区的清理请求发往新工作区、或旧响应失去 WORKSPACE_CHANGED 丢弃保护
+    const workspaceId = store.activeWorkspaceId || 'local';
+    const epoch = store.workspaceEpoch || 0;
+    const mod = await loadDesktopBindings();
+    // 参数统一用 JSON 字符串传递，避免 Wails 绑定与 HTTP 两端对 []json.RawMessage 的差异
+    const argsJSON = JSON.stringify(args || []);
+    let result;
+    if (typeof mod.WorkspaceCall === 'function') {
+        result = await mod.WorkspaceCall(workspaceId, method, argsJSON);
+    } else if (typeof mod.AppCall === 'function') {
+        // 兼容绑定文件尚未重新生成的情况（绑定落后于后端时回退统一分发入口）
+        result = await mod.AppCall('WorkspaceCall', [workspaceId, method, argsJSON]);
+    } else {
+        throw new Error('桌面绑定缺少统一调用入口 WorkspaceCall，请重新构建应用');
+    }
+    if (!WORKSPACE_EXEMPT_METHODS.has(method) && (store.workspaceEpoch || 0) !== epoch) {
+        throw workspaceChangedError();
+    }
+    return result;
+}
+
 export const api = new Proxy({}, {
     get(_, prop) {
         if (prop === 'OpenCodeCall') {
@@ -53,19 +100,9 @@ export const api = new Proxy({}, {
             };
         }
         if (isDesktopRuntime()) {
-            // 桌面模式：统一走 wails3 绑定（首次调用时动态加载绑定模块并转发到对应方法）
-            return (...args) => loadDesktopBindings().then((mod) => {
-                const fn = mod[prop];
-                if (typeof fn === 'function') {
-                    return fn(...args);
-                }
-                // 绑定文件由 wails3 generate bindings 生成，新增的后端方法未必已经存在。
-                // 此时退回统一分发入口 AppCall，避免每加一个方法都要重新生成绑定。
-                if (typeof mod.AppCall === 'function') {
-                    return mod.AppCall(String(prop), args);
-                }
-                throw new Error('桌面绑定缺少方法: ' + String(prop));
-            });
+            // 桌面模式：统一走 wails3 绑定的 WorkspaceCall，由后端按当前工作区路由
+            // 到本机或远端 OC（不再直接按方法名调用绑定）
+            return (...args) => callWorkspaceDesktop(String(prop), args);
         }
         if (webApi[prop]) {
             return webApi[prop];
@@ -78,10 +115,14 @@ const webApi = new Proxy({}, {
     get(target, prop) {
         if (target[prop]) return target[prop];
         return async (...args) => {
+            const method = String(prop);
+            const workspaceId = store.activeWorkspaceId || 'local';
+            const epoch = store.workspaceEpoch || 0;
             const resp = await fetch('/api/app-call', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ method: String(prop), args })
+                // 浏览器端同样走统一工作区入口，由当前端 Go 后端转发到对应节点
+                body: JSON.stringify({ method: 'WorkspaceCall', args: [workspaceId, method, JSON.stringify(args || [])] })
             });
             if (!resp.ok) {
                 const err = await resp.json().catch(() => null);
@@ -91,7 +132,11 @@ const webApi = new Proxy({}, {
                 }
                 throw new Error((err && (err.error || err.message)) || ('HTTP ' + resp.status));
             }
-            return await resp.json();
+            const result = await resp.json();
+            if (!WORKSPACE_EXEMPT_METHODS.has(method) && (store.workspaceEpoch || 0) !== epoch) {
+                throw workspaceChangedError();
+            }
+            return result;
         };
     }
 });

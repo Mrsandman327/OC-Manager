@@ -85,6 +85,25 @@ func (s *identityStorage) path(name string) string {
 	return filepath.Join(s.dir, name)
 }
 
+// StoredPublicURL 返回本机已保存隧道身份的公开访问地址（即使隧道当前未开启也可用）；
+// 未保存身份或读取失败时返回空串。用于拒绝把当前本机远程访问地址添加为远端工作区。
+func StoredPublicURL() string {
+	// 复用 identityStorage 的路径解析，保证与运行时隧道身份文件位置一致
+	storage := newIdentityStorage(DefaultDataDir())
+	data, err := os.ReadFile(storage.path(fileTunnelName))
+	if err != nil {
+		return ""
+	}
+	var meta tunnelMeta
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return ""
+	}
+	if meta.Hostname == "" || meta.Route == "" {
+		return ""
+	}
+	return PublicURL(meta.Route, meta.Hostname)
+}
+
 // loadIdentity 读取本地隧道身份；不存在返回 (nil, nil)；文件不完整返回错误。
 func (s *identityStorage) loadIdentity() (*Identity, error) {
 	metaBytes, err := os.ReadFile(s.path(fileTunnelName))

@@ -504,8 +504,40 @@ func (h *frontendWebHandler) handleAppCall(w http.ResponseWriter, r *http.Reques
 		http.Error(w, fmt.Sprintf("bad request: %v", err), http.StatusBadRequest)
 		return
 	}
+	// WorkspaceCall 是前端统一调用入口：Web 端需要解开内层方法名再套用禁用列表，
+	// 否则浏览器可以直接构造外层方法名绕过「仅桌面端可操作 Web 服务/远程访问」的限制。
+	checkMethod := payload.Method
+	checkArgs := payload.Args
+	for depth := 0; checkMethod == "WorkspaceCall"; depth++ {
+		if depth > 4 || len(checkArgs) < 3 {
+			authWriteJSON(w, http.StatusBadRequest, map[string]string{"error": "参数格式错误"})
+			return
+		}
+		var innerMethod string
+		if err := json.Unmarshal(checkArgs[1], &innerMethod); err != nil || innerMethod == "" {
+			authWriteJSON(w, http.StatusBadRequest, map[string]string{"error": "参数格式错误"})
+			return
+		}
+		if innerMethod != "WorkspaceCall" {
+			checkMethod = innerMethod
+			break
+		}
+		// 嵌套 WorkspaceCall：第三个参数是内部方法的 JSON 参数数组字符串，需解开后继续检查
+		var argsJSON string
+		if err := json.Unmarshal(checkArgs[2], &argsJSON); err != nil {
+			authWriteJSON(w, http.StatusBadRequest, map[string]string{"error": "参数格式错误"})
+			return
+		}
+		var innerArgs []json.RawMessage
+		if err := json.Unmarshal([]byte(argsJSON), &innerArgs); err != nil {
+			authWriteJSON(w, http.StatusBadRequest, map[string]string{"error": "参数格式错误"})
+			return
+		}
+		checkMethod = innerMethod
+		checkArgs = innerArgs
+	}
 	// Web 端禁止配置页面 Web 服务本身（启停/状态/密码），只允许桌面端操作
-	if webForbiddenMethods[payload.Method] {
+	if webForbiddenMethods[checkMethod] {
 		authWriteJSON(w, http.StatusForbidden, map[string]string{"error": "该操作仅支持在桌面端执行"})
 		return
 	}

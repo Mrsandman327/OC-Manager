@@ -4,7 +4,7 @@
 import { api } from '../../core/apicall.js';
 import { escapeHtml, showToast, showApiError, isBrowserRuntimeForMain } from '../../core/utils.js';
 import { shortPath } from '../../core/path.js';
-import { store } from '../../core/state.js';
+import { store, isRemoteWorkspaceActive } from '../../core/state.js';
 import { openFileBrowserModal } from '../filebrowser/browser.js';
 import { openDirBrowserModal } from '../filebrowser/dir.js';
 import { showConfirm, showPrompt } from '../../core/dialog.js';
@@ -418,7 +418,7 @@ function renderPlanChips() {
 
 export async function addSourceDir() {
     var dir = '';
-    if (isBrowserRuntimeForMain()) {
+    if (isBrowserRuntimeForMain() || isRemoteWorkspaceActive()) {
         dir = await openDirBrowserModal();
     } else {
         dir = await api.OpenDirectoryDialog();
@@ -482,6 +482,11 @@ export async function removeSourceDir(dir) {
 export async function openSelectedSourceDir(dir) {
     if (!dir) {
         showToast('请先选择要打开的目录', 'error');
+        return;
+    }
+    // 远端工作区的目录在远端机器上，改用站内文件浏览器查看
+    if (isRemoteWorkspaceActive()) {
+        openFileBrowserModal(dir);
         return;
     }
     // Web 端（浏览器）无法调用系统文件管理器打开本地目录：

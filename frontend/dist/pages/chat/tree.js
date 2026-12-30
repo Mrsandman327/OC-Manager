@@ -12,7 +12,7 @@
 // ============================================================
 
 import { api } from '../../core/apicall.js';
-import { store } from '../../core/state.js';
+import { store, isRemoteWorkspaceActive } from '../../core/state.js';
 import { escapeHtml, showToast, showApiError, setMessagesEmpty, isBrowserRuntimeForMain, updateModelInfo, updateTreeActiveSession, setTreeActionHandlers, copyToClipboard } from '../../core/utils.js';
 // 相对时间格式化统一走 core/format.js
 import { formatRelativeTime } from '../../core/format.js';
@@ -482,7 +482,8 @@ initTreeSearch();
 /** 选择目录（供「新建会话 / 添加工作目录 / 移动会话」等入口复用）。
  *  Web 端 → 站内目录浏览器；桌面端 → 系统原生目录对话框。用户取消时返回 ''。 */
 export async function pickDirectory() {
-    if (isBrowserRuntimeForMain()) {
+    // 远端工作区无法弹出远端机器的原生目录对话框：统一走站内目录浏览器（其接口按当前工作区路由）
+    if (isBrowserRuntimeForMain() || isRemoteWorkspaceActive()) {
         return (await openDirBrowserModal()) || '';
     }
     return (await api.OpenDirectoryDialog()) || '';
