@@ -1,7 +1,20 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8" />
+    <!-- 首屏防闪色：在样式加载前按「已保存主题 > 系统外观」设置 data-theme，
+         与 core/theme.js 的默认逻辑保持一致（未保存偏好时默认跟随系统） -->
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('oc-manager-theme');
+                if (saved !== 'light' && saved !== 'dark') {
+                    saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+                }
+                document.documentElement.setAttribute('data-theme', saved);
+            } catch (e) { /* 读取失败时不设置，CSS 默认按浅色渲染 */ }
+        })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OC Manager</title>
     <!-- 弹窗外壳放在 style.css 之前：它只是「默认外观」，
