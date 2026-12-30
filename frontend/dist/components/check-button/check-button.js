@@ -83,22 +83,33 @@ SHEET.replaceSync(`
     background: var(--check-accent, var(--accent));
 }
 
-/* 勾：一条旋转 45 度的折线 */
+/* 勾：SVG 居中绘制（替代原先按固定偏移摆放的伪元素折线，避免高 DPI 缩放下偏移不居中） */
+.box .mark {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    opacity: 0;
+}
+.box .mark path {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+:host([checked]) .box .mark { opacity: 1; }
+:host([indeterminate]) .box .mark { opacity: 0; }
+
+/* 半选：中间一条横线（与勾互斥） */
 .box::after {
     content: '';
     position: absolute;
-    left: 3.6px;
-    top: 1.1px;
-    width: 3.2px;
-    height: 6.4px;
     border: solid #fff;
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg);
     opacity: 0;
 }
-:host([checked]) .box::after { opacity: 1; }
-
-/* 半选：中间一条横线（与勾互斥） */
 :host([indeterminate]) .box::after {
     left: 50%;
     top: 50%;
@@ -141,7 +152,11 @@ class OcCheckButton extends HTMLElement {
         root.adoptedStyleSheets = [SHEET];
         root.innerHTML =
             '<button class="frame" part="button" type="button" role="checkbox">' +
-                '<span class="box" part="box" aria-hidden="true"></span>' +
+                '<span class="box" part="box" aria-hidden="true">' +
+                    '<svg class="mark" viewBox="0 0 24 24" focusable="false" aria-hidden="true">' +
+                        '<path d="M5 12 L10 17 L19 7"></path>' +
+                    '</svg>' +
+                '</span>' +
                 '<span class="label" part="label"><slot></slot></span>' +
             '</button>';
         this._btn = root.querySelector('.frame');

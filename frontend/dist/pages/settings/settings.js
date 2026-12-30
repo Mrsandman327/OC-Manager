@@ -13,6 +13,7 @@ import { store } from '../../core/state.js';
 import {
     loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs,
     checkRemoteAccessStatus, toggleRemoteAccess, resetRemoteAccess, getNetworkConfig,
+    setFrontendAutoStartPrefs,
 } from '../../pages/chat/config.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -605,6 +606,16 @@ export function initConfigPanel() {
             // 以 store 中的实际状态校正开关（启动失败时保持关闭）
             sw.checked = !!store.frontendRemoteRunning;
         }
+    });
+
+    // 「应用启动时自动启动」偏好复选框：只保存偏好，不立即启停当前服务
+    $('#cfgWebAutoStart')?.addEventListener('change', (e) => {
+        const checked = (e.detail && typeof e.detail.checked === 'boolean') ? e.detail.checked : !!e.target.checked;
+        setFrontendAutoStartPrefs({ autoStartWeb: checked });
+    });
+    $('#cfgRemoteAutoStart')?.addEventListener('change', (e) => {
+        const checked = (e.detail && typeof e.detail.checked === 'boolean') ? e.detail.checked : !!e.target.checked;
+        setFrontendAutoStartPrefs({ autoStartRemote: checked });
     });
 
     $('#btnResetRemoteAccess')?.addEventListener('click', async () => {

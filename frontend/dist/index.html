@@ -893,7 +893,7 @@
                                     <oc-switch id="cfgWebSwitch" title="启用 Web 服务"></oc-switch>
                                 </div>
                                 <div class="cfg-form-grid">
-                                    <div class="field"><label for="frontendWebHost">监听地址</label><oc-input id="frontendWebHost" placeholder="127.0.0.1"></oc-input></div>
+                                    <div class="field"><label for="frontendWebHost">监听地址</label><oc-input id="frontendWebHost" placeholder="0.0.0.0"></oc-input></div>
                                     <div class="field"><label for="frontendWebPort">监听端口</label><oc-input id="frontendWebPort" type="number" min="1" max="65535" placeholder="8081"></oc-input></div>
                                     <div class="field" style="grid-column: 1 / -1">
                                         <label for="frontendWebPassword">访问密码</label>
@@ -925,7 +925,7 @@
                                 <div class="cfg-web-actions">
                                     <oc-button variant="secondary" size="xs" class="cfg-web-open" id="cfgWebOpen" disabled>打开地址</oc-button>
                                     <oc-button variant="secondary" size="xs" id="btnCopyFrontendWebUrl" disabled>复制地址</oc-button>
-                                    <span class="cfg-web-hint">配置即时生效</span>
+                                    <oc-check-button id="cfgWebAutoStart" class="cfg-autostart-check" title="启动 OC Manager 时按上方保存的监听地址/端口与访问密码自动启动 Web 服务">启动应用时自动启动</oc-check-button>
                                 </div>
                                 <!-- 远程访问：opentunnel.xyz 免费隧道（需要先启用 Web 服务） -->
                                 <div class="cfg-web-remote">
@@ -941,6 +941,7 @@
                                             <div class="cfg-web-status-line">
                                                 <span class="path-value" id="remoteAccessStatus">未开启</span>
                                                 <span class="cfg-web-sub" id="remoteAccessProgress"></span>
+                                                <span class="cfg-web-sub" id="remoteAccessHint"></span>
                                             </div>
                                             <a class="cfg-web-url disabled" id="remoteAccessUrl" href="#" target="_blank" rel="noopener noreferrer">--</a>
                                             <div class="cfg-web-desc" id="remoteAccessDesc">开启后显示可在外网访问的隧道地址</div>
@@ -948,7 +949,7 @@
                                     </div>
                                     <div class="cfg-web-actions">
                                         <oc-button variant="secondary" size="xs" id="btnResetRemoteAccess">重置隧道</oc-button>
-                                        <span class="cfg-web-hint" id="remoteAccessHint"></span>
+                                        <oc-check-button id="cfgRemoteAutoStart" class="cfg-autostart-check" title="启动 OC Manager 时自动开启远程访问（会先自动启动 Web 服务）">启动应用时自动开启</oc-check-button>
                                     </div>
                                 </div>
                             </div>

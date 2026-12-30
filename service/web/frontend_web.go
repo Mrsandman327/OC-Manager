@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,13 +32,12 @@ type FrontendWebBridge interface {
 
 type frontendWebSession struct {
 	server *http.Server
-	url    string
 }
 
 var (
 	frontendWebMu    sync.Mutex
 	frontendCurrent  *frontendWebSession
-	frontendLastHost = "127.0.0.1"
+	frontendLastHost = "0.0.0.0"
 	frontendLastPort = 8081
 	// sseHeartbeatInterval 是 SSE 事件流的心跳间隔。
 	// 取 15 秒：远低于常见浏览器/反向代理/TCP keepalive 的空闲超时门槛(通常 30~120 秒)，
@@ -46,9 +46,7 @@ var (
 )
 
 func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int, hostname string, password string) model.WebResult {
-	if hostname == "" {
-		hostname = frontendLastHost
-	}
+	hostname = stripListenBrackets(hostname)
 	if port < 0 {
 		port = 0
 	}
@@ -56,14 +54,28 @@ func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int
 	frontendWebMu.Lock()
 	if frontendCurrent != nil {
 		// 已在运行：返回当前地址与当前访问密码（便于桌面端刷新显示，不重置会话）
-		result := model.WebResult{Running: true, Success: true, URL: frontendCurrent.url, Health: "在线", Password: currentWebPassword()}
+		lastHost, lastPort := frontendLastHost, frontendLastPort
 		frontendWebMu.Unlock()
+		// URL 每次动态计算（监听 0.0.0.0 时网络变化后可拿到当前可用 IP）
+		result := model.WebResult{Running: true, Success: true, URL: frontendWebAccessURL(lastHost, lastPort), Health: "在线", Password: currentWebPassword()}
 		return result
+	}
+	// 空监听地址回退到上次使用的地址：在锁内读取，避免与其他 goroutine 的写入竞争
+	if hostname == "" {
+		hostname = frontendLastHost
 	}
 	frontendWebMu.Unlock()
 
+	// 启动前探测监听地址是否可用：用户填写的具体 IP 不是本机地址时直接报错，
+	// 不自动修改用户配置，也不自动扩大监听范围（改为 0.0.0.0 需用户自己确认）。
+	if err := validateFrontendListenHost(hostname); err != nil {
+		return model.WebResult{Error: err.Error()}
+	}
+
 	handler := newFrontendWebHandler(frontendFS, bridge)
-	addr := fmt.Sprintf("%s:%d", hostname, port)
+	// net.JoinHostPort 自动为 IPv6 字面量加方括号（如 :: → [::]:port），
+	// 避免 fmt.Sprintf("%s:%d", "::", port) 生成非法的 ":::port"。
+	addr := net.JoinHostPort(hostname, strconv.Itoa(port))
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return model.WebResult{Error: fmt.Sprintf("启动页面 Web 服务失败: %v", err)}
@@ -75,9 +87,10 @@ func StartFrontendWebServer(frontendFS fs.FS, bridge FrontendWebBridge, port int
 		return model.WebResult{Error: fmt.Sprintf("初始化 Web 服务访问密码失败: %v", authErr)}
 	}
 	actualPort := listener.Addr().(*net.TCPAddr).Port
-	url := fmt.Sprintf("http://%s:%d", hostname, actualPort)
+	// 监听仍用传入的 hostname（可为 0.0.0.0）；展示/访问 URL 用当前可用 IP 构造
+	url := frontendWebAccessURL(hostname, actualPort)
 	server := &http.Server{Handler: handler}
-	sess := &frontendWebSession{server: server, url: url}
+	sess := &frontendWebSession{server: server}
 
 	frontendWebMu.Lock()
 	frontendCurrent = sess
@@ -118,33 +131,122 @@ func StopFrontendWebServer() model.WebResult {
 	frontendWebMu.Lock()
 	sess := frontendCurrent
 	frontendCurrent = nil
+	lastHost, lastPort := frontendLastHost, frontendLastPort
 	frontendWebMu.Unlock()
 	// 停止服务后清空所有登录会话，下次启动需要重新输入密码
 	stopWebAuth()
 	if sess == nil {
-		return model.WebResult{Success: true, URL: fmt.Sprintf("http://%s:%d", frontendLastHost, frontendLastPort), Health: "离线"}
+		return model.WebResult{Success: true, URL: frontendWebAccessURL(lastHost, lastPort), Health: "离线"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := sess.server.Shutdown(ctx); err != nil {
-		return model.WebResult{Error: fmt.Sprintf("停止页面 Web 服务失败: %v", err), URL: sess.url}
+		return model.WebResult{Error: fmt.Sprintf("停止页面 Web 服务失败: %v", err), URL: frontendWebAccessURL(lastHost, lastPort)}
 	}
-	return model.WebResult{Success: true, URL: sess.url, Health: "离线"}
+	return model.WebResult{Success: true, URL: frontendWebAccessURL(lastHost, lastPort), Health: "离线"}
 }
 
 func FrontendWebStatus(hostname string, port int) model.WebResult {
 	frontendWebMu.Lock()
-	defer frontendWebMu.Unlock()
 	if frontendCurrent != nil {
-		return model.WebResult{Running: true, Success: true, URL: frontendCurrent.url, Health: "在线"}
+		lastHost, lastPort := frontendLastHost, frontendLastPort
+		frontendWebMu.Unlock()
+		return model.WebResult{Running: true, Success: true, URL: frontendWebAccessURL(lastHost, lastPort), Health: "在线"}
 	}
+	lastHost, lastPort := frontendLastHost, frontendLastPort
+	frontendWebMu.Unlock()
 	if hostname == "" {
-		hostname = frontendLastHost
+		hostname = lastHost
 	}
 	if port <= 0 {
-		port = frontendLastPort
+		port = lastPort
 	}
-	return model.WebResult{URL: fmt.Sprintf("http://%s:%d", hostname, port), Health: "离线"}
+	return model.WebResult{URL: frontendWebAccessURL(hostname, port), Health: "离线"}
+}
+
+// stripListenBrackets 去掉 IPv6 字面量两端的方括号并去空白（统一内部保存/校验/拼地址用的 host 形式）。
+func stripListenBrackets(host string) string {
+	h := strings.TrimSpace(host)
+	if len(h) >= 2 && strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		h = strings.TrimSpace(h[1 : len(h)-1])
+	}
+	return h
+}
+
+// isWildcardListenHost 判断监听地址是否为通配地址（监听所有网卡）。
+func isWildcardListenHost(host string) bool {
+	h := strings.ToLower(stripListenBrackets(host))
+	return h == "" || h == "0.0.0.0" || h == "::"
+}
+
+// frontendWebAccessURL 构造展示/访问用 URL：监听通配地址（0.0.0.0/::）时用当前可用的
+// 局域网 IPv4 替换（探测不到回退 127.0.0.1），避免把不可访问的 http://0.0.0.0:port 展示给用户。
+func frontendWebAccessURL(host string, port int) string {
+	displayHost := stripListenBrackets(host)
+	if isWildcardListenHost(displayHost) {
+		displayHost = GetLanIPv4()
+		// 探测失败/返回空或通配地址时回退本机回环，绝不展示 0.0.0.0
+		if isWildcardListenHost(displayHost) {
+			displayHost = "127.0.0.1"
+		}
+	}
+	// IPv6 字面量（含冒号）拼 URL 需要方括号，否则 http://::1:8081 不是合法链接
+	if strings.Contains(displayHost, ":") {
+		displayHost = "[" + displayHost + "]"
+	}
+	return fmt.Sprintf("http://%s:%d", displayHost, port)
+}
+
+// validateFrontendListenHost 校验用户填写的监听地址是否可在本机使用：
+// 通配地址（""/0.0.0.0/::/[::]）、localhost、回环地址或本机任一已启用网卡地址视为可用；
+// 其它 IP 字面量若不是本机地址则返回错误；主机名等非 IP 字面量交给 net.Listen 解析/绑定。
+func validateFrontendListenHost(host string) error {
+	h := stripListenBrackets(host)
+	if isWildcardListenHost(h) || strings.EqualFold(h, "localhost") {
+		return nil
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return nil
+	}
+	if ip.IsLoopback() {
+		return nil
+	}
+	if isLocalInterfaceIP(ip) {
+		return nil
+	}
+	return fmt.Errorf("监听地址 %s 当前不可用（不是本机 IP），请改为 0.0.0.0 或本机可用 IP", host)
+}
+
+// isLocalInterfaceIP 判断 ip 是否属于本机任一已启用网卡的地址。
+func isLocalInterfaceIP(ip net.IP) bool {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		// 无法枚举网卡时保守放行，交由 net.Listen 做最终判断（避免误拒本机合法 IP）
+		return true
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var candidate net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				candidate = v.IP
+			case *net.IPAddr:
+				candidate = v.IP
+			}
+			if candidate != nil && candidate.Equal(ip) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // GetLanIPv4 返回本机用于对外通信的局域网 IPv4 地址（供 Web 服务监听地址默认值与手机扫码访问使用）。
@@ -172,7 +274,8 @@ func defaultRouteIPv4() string {
 	defer conn.Close()
 	if addr, ok := conn.LocalAddr().(*net.UDPAddr); ok {
 		ip := addr.IP.To4()
-		if ip != nil && !ip.IsLoopback() {
+		// 排除回环、未指定地址（0.0.0.0）与链路本地地址，避免把不可访问地址当成本机 IP 展示
+		if ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsLinkLocalUnicast() {
 			return ip.String()
 		}
 	}

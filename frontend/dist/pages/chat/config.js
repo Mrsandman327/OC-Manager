@@ -65,11 +65,14 @@ const NETWORK_CONFIG_DEFAULTS = {
     userEnv: [],
 };
 
-/** 页面 Web 服务配置默认值 */
+/** 页面 Web 服务配置默认值（默认监听 0.0.0.0：所有网卡可访问；访问链接另显示可用 IP） */
 const FRONTEND_WEB_DEFAULTS = {
-    host: '127.0.0.1',
+    host: '0.0.0.0',
     port: '8081',
     password: '',
+    // 启动应用时是否自动启动 Web 服务 / 远程访问
+    autoStartWeb: false,
+    autoStartRemote: false,
 };
 
 /** 读取 localStorage 中的 JSON 配置并补齐默认值。
@@ -153,28 +156,32 @@ export function saveNetworkConfig(config) {
     }, ['serviceHost', 'servicePort', 'servicePassword', 'proxyHost', 'proxyPort', 'noProxy']);
 }
 
-/** 从 localStorage 读取页面 Web 服务配置 */
+/** 从 localStorage 读取页面 Web 服务配置（原样保留用户输入的监听地址，不做迁移/改写） */
 export function getFrontendWebConfig() {
     const saved = readStore(FRONTEND_WEB_CONFIG_KEY, FRONTEND_WEB_DEFAULTS, ['host', 'port', 'password']);
     return {
         host: saved.host,
         port: normalizePort(saved.port, '8081'),
         password: saved.password || '',
+        autoStartWeb: !!saved.autoStartWeb,
+        autoStartRemote: !!saved.autoStartRemote,
     };
 }
 
 /** 保存页面 Web 服务配置到 localStorage */
 export function saveFrontendWebConfig(config) {
     return writeStore(FRONTEND_WEB_CONFIG_KEY, {
-        host: config.host || '127.0.0.1',
+        host: config.host || '0.0.0.0',
         port: normalizePort(config.port, '8081'),
         password: config.password || '',
+        autoStartWeb: !!config.autoStartWeb,
+        autoStartRemote: !!config.autoStartRemote,
     }, ['host', 'port', 'password']);
 }
 
 /** 将 Web 服务配置加载到弹窗输入框
- *  监听地址优先使用后端探测的本机局域网 IPv4（启动时已探测并缓存）；
- *  后端未探测到时回退到 localStorage 中保存的监听地址。
+ *  监听地址直接使用保存的配置（默认 0.0.0.0，所有网卡可访问）；
+ *  点击启动后下方「访问链接」由后端返回当前可用局域网 IP 的地址。
  *  Web 端（浏览器/手机）不显示 Web 服务配置，这里直接跳过。 */
 export async function loadFrontendWebConfigToInputs() {
     if (!isDesktopRuntime()) return getFrontendWebConfig();
@@ -182,14 +189,24 @@ export async function loadFrontendWebConfigToInputs() {
     const portEl = document.getElementById('frontendWebPort');
     const passwordEl = document.getElementById('frontendWebPassword');
     const config = getFrontendWebConfig();
-    const lan = await ensureLanIPv4();
-    if (hostEl) hostEl.value = lan || config.host;
-    if (portEl) portEl.value = config.port;
+    if (hostEl) {
+        hostEl.value = config.host;
+        hostEl.dataset.loaded = '1';
+    }
+    if (portEl) {
+        portEl.value = config.port;
+        portEl.dataset.loaded = '1';
+    }
     if (passwordEl) {
         passwordEl.value = config.password || '';
         // 标记密码框已完成回填，后续输入事件才允许覆盖已保存的密码（避免启动时序把密码冲成空）
         passwordEl.dataset.loaded = '1';
     }
+    // 回显「应用启动时自动启动」偏好开关
+    const autoWebEl = document.getElementById('cfgWebAutoStart');
+    if (autoWebEl) autoWebEl.checked = !!config.autoStartWeb;
+    const autoRemoteEl = document.getElementById('cfgRemoteAutoStart');
+    if (autoRemoteEl) autoRemoteEl.checked = !!config.autoStartRemote;
     // 访问密码明文显示按钮（与「服务访问口令」同一套交互；运行中也可点开查看当前密码）
     bindPasswordToggle('frontendWebPassword', 'btnToggleFrontendWebPwd', { show: '显示密码', hide: '隐藏密码' });
     // 回填后按当前运行状态同步输入框锁定状态（运行中置灰）
@@ -199,15 +216,27 @@ export async function loadFrontendWebConfigToInputs() {
 
 /** 从弹窗输入框读取并持久化 Web 服务配置 */
 export function persistFrontendWebConfigFromInputs() {
-    const host = document.getElementById('frontendWebHost')?.value.trim() || '127.0.0.1';
-    const port = document.getElementById('frontendWebPort')?.value.trim() || '8081';
+    const saved = getFrontendWebConfig();
+    const hostEl = document.getElementById('frontendWebHost');
+    const portEl = document.getElementById('frontendWebPort');
     const passwordEl = document.getElementById('frontendWebPassword');
-    // 密码框还没被 loadFrontendWebConfigToInputs 回填时，保留 localStorage 里已保存的密码，
-    // 防止启动阶段 checkFrontendWebStatus 触发的持久化把密码覆盖为空。
+    // 输入框还没被 loadFrontendWebConfigToInputs 回填时（设置弹窗尚未打开过），
+    // 用已保存配置，避免空输入框把保存的 host/port/password 覆盖成默认值。
+    const host = (hostEl && hostEl.dataset.loaded === '1')
+        ? (hostEl.value.trim() || '0.0.0.0')
+        : (saved.host || '0.0.0.0');
+    const port = (portEl && portEl.dataset.loaded === '1')
+        ? (portEl.value.trim() || '8081')
+        : (saved.port || '8081');
     const password = (passwordEl && passwordEl.dataset.loaded === '1')
         ? (passwordEl.value.trim())
-        : (getFrontendWebConfig().password || '');
-    return saveFrontendWebConfig({ host, port, password });
+        : (saved.password || '');
+    // 保留自动启动偏好，避免配置 host/port/password 时被冲掉
+    return saveFrontendWebConfig({
+        host, port, password,
+        autoStartWeb: saved.autoStartWeb,
+        autoStartRemote: saved.autoStartRemote,
+    });
 }
 
 /** 访问密码输入框变更：保存到本地并同步给后端（运行中输入框已置灰，不会触发此事件）。 */
@@ -541,18 +570,24 @@ export async function ensureLanIPv4(force) {
     return lanIPv4Cache;
 }
 
+// 状态查询请求序号：只允许最新一次查询写入 store，避免启动/自动启动期间旧响应覆盖新状态
+let frontendWebStatusSeq = 0;
+
 /** 检测页面 Web 服务是否正在运行 */
 export async function checkFrontendWebStatus() {
     // Web 端不查询也不显示页面 Web 服务状态（配置只在桌面端可操作）
     if (!isDesktopRuntime()) return;
+    const seq = ++frontendWebStatusSeq;
     try {
         const config = persistFrontendWebConfigFromInputs();
-        const host = config.host || '127.0.0.1';
+        const host = config.host || '0.0.0.0';
         const port = parseInt(config.port, 10) || 8081;
         const result = await api.GetFrontendWebStatus(host, port);
+        if (seq !== frontendWebStatusSeq) return;
         store.frontendWebRunning = !!result.running;
         store.frontendWebURL = result.url || '';
     } catch (e) {
+        if (seq !== frontendWebStatusSeq) return;
         store.frontendWebRunning = false;
         store.frontendWebURL = '';
     }
@@ -769,6 +804,9 @@ function scheduleRemoteStatusPoll() {
     }
 }
 
+// 远程访问状态查询请求序号：只允许最新一次查询写入界面，避免旧响应覆盖启动后的状态
+let remoteStatusSeq = 0;
+
 /** 查询远程访问状态（桌面端使用；Web 端直接跳过） */
 export async function checkRemoteAccessStatus() {
     if (!isDesktopRuntime()) return;
@@ -776,10 +814,15 @@ export async function checkRemoteAccessStatus() {
         clearTimeout(remoteStatusTimer);
         remoteStatusTimer = null;
     }
+    const seq = ++remoteStatusSeq;
     try {
         const st = await api.GetRemoteAccessStatus();
+        if (seq !== remoteStatusSeq) return;
         applyRemoteAccessStatus(st);
-    } catch (_) { /* 忽略调用失败，保留当前界面状态 */ }
+    } catch (_) {
+        if (seq !== remoteStatusSeq) return;
+        /* 忽略调用失败，保留当前界面状态 */
+    }
     scheduleRemoteStatusPoll();
 }
 
@@ -873,21 +916,62 @@ export async function stopFrontendWeb() {
 }
 
 /** 启停页面 Web 服务（供配置弹窗开关调用）。
- *  使用模块级 busy 标记避免连点，不再依赖已删除的工具栏按钮。 */
-let frontendWebToggling = false;
-export async function toggleFrontendWeb() {
+ *  使用模块级在途 Promise 做互斥：连点/并发调用复用同一个任务，不重复启停。 */
+let frontendWebToggling = null;
+export function toggleFrontendWeb() {
     // Web 端不能启停页面 Web 服务
-    if (!isDesktopRuntime()) return;
-    if (frontendWebToggling) return;
-    frontendWebToggling = true;
-    try {
-        if (store.frontendWebRunning) {
-            await stopFrontendWeb();
-        } else {
-            await startFrontendWeb();
+    if (!isDesktopRuntime()) return Promise.resolve();
+    // 已有在途启停任务：复用同一个 Promise，避免重复启停；
+    // 并发调用方（含自动启动）await 后会等到实际动作完成再读取 store 状态。
+    if (frontendWebToggling) return frontendWebToggling;
+    const task = (async () => {
+        try {
+            if (store.frontendWebRunning) {
+                await stopFrontendWeb();
+            } else {
+                await startFrontendWeb();
+            }
+        } finally {
+            frontendWebToggling = null;
+            renderFrontendWebStatus();
         }
-    } finally {
-        frontendWebToggling = false;
-        renderFrontendWebStatus();
+    })();
+    frontendWebToggling = task;
+    return task;
+}
+
+/** 保存「应用启动时自动启动」偏好（autoStartWeb / autoStartRemote），不影响当前运行状态。 */
+export function setFrontendAutoStartPrefs(patch) {
+    const cfg = getFrontendWebConfig();
+    return saveFrontendWebConfig({
+        host: cfg.host,
+        port: cfg.port,
+        password: cfg.password,
+        autoStartWeb: patch && patch.autoStartWeb !== undefined ? !!patch.autoStartWeb : cfg.autoStartWeb,
+        autoStartRemote: patch && patch.autoStartRemote !== undefined ? !!patch.autoStartRemote : cfg.autoStartRemote,
+    });
+}
+
+/** 应用启动时按保存的偏好自动启动页面 Web 服务/远程访问（仅桌面端）。
+ *  - autoStartWeb：按保存的 host/port/password 自动启动 Web 服务；
+ *  - autoStartRemote：远程访问依赖 Web 服务，即使未勾选 autoStartWeb 也会先启动 Web 服务再开启远程访问。 */
+export async function autoStartFrontendServices() {
+    if (!isDesktopRuntime()) return;
+    const cfg = getFrontendWebConfig();
+    const wantWeb = !!(cfg.autoStartWeb || cfg.autoStartRemote);
+    const wantRemote = !!cfg.autoStartRemote;
+    if (!wantWeb) return;
+    // 先刷新一次状态，避免与启动时其它状态检查并发把 store.frontendWebRunning 覆盖错
+    await checkFrontendWebStatus();
+    if (!store.frontendWebRunning) {
+        // 复用 toggleFrontendWeb 的 busy 互斥，避免与用户手动点「启用 Web 服务」并发重复启动
+        await toggleFrontendWeb();
+    }
+    if (wantRemote && store.frontendWebRunning) {
+        // 先确认远程访问真实状态，避免页面重新加载时把已运行的远程访问误关掉
+        await checkRemoteAccessStatus();
+        if (!store.frontendRemoteRunning) {
+            await toggleRemoteAccess();
+        }
     }
 }

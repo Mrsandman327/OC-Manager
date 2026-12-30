@@ -35,7 +35,7 @@ import {
     applyProxyConfig, updateProxyPreview, addUserEnvRow,
     copyFrontendWebUrl, persistFrontendWebConfigFromInputs, persistFrontendWebPasswordFromInput,
     loadFrontendWebConfigToInputs, checkFrontendWebStatus, checkRemoteAccessStatus,
-    ensureLanIPv4,
+    ensureLanIPv4, autoStartFrontendServices,
 } from './pages/chat/config.js';
 import {
     toggleWeb, checkWebStatus, loadServiceStatus, launchTerminal,
@@ -436,6 +436,8 @@ function initMain() {
     checkWebStatus();
     checkFrontendWebStatus();
     checkRemoteAccessStatus();
+    // 按「应用启动时自动启动」偏好自动启动 Web 服务/远程访问（仅桌面端，失败不影响页面其余初始化）
+    autoStartFrontendServices().catch(() => {});
     // 启动时探测本机局域网 IPv4（缓存供 Web 服务监听地址默认值与二维码使用；失败不影响启动）
     ensureLanIPv4();
     // 首屏初始化后，在浏览器空闲时后台预加载 CodeMirror / Office 预览库，避免打开文件浏览器时现下卡住
