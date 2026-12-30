@@ -14,6 +14,10 @@ import { controlHtml } from '../../components/input/input.js';
 
 export let providerCache = [];
 
+// 上次成功从后端加载到的供应商数据快照（JSON）：
+// 用于切换视图时判断数据是否变化，未变化则跳过全量重建，避免列表闪烁与滚动/展开状态复位。
+var lastLoadedProvidersJson = '';
+
 // 当前配置文件完整路径（原 path-bar 已移除：改为内存保存，供「打开配置文件」定位所在目录）
 var providerConfigPath = '';
 
@@ -166,7 +170,11 @@ function modelSubcardHtml(model, capabilities) {
 export async function loadProviders() {
     const list = document.getElementById('providersList');
     const openBtn = document.getElementById('btnOpenProviderConfigDir');
-    list.innerHTML = '<div class="loading"><div class="spinner"></div><p>正在加载供应商...</p></div>';
+    // 只有首次（还没有成功加载过）才显示 loading 占位；
+    // 已有列表时保留现有 DOM，避免切回视图时出现“旧列表 → loading → 新列表”的闪动
+    if (list && !lastLoadedProvidersJson) {
+        list.innerHTML = '<div class="loading"><div class="spinner"></div><p>正在加载供应商...</p></div>';
+    }
     if (openBtn) openBtn.disabled = true;
     try {
         const [providers, cfgPath] = await Promise.all([
@@ -175,9 +183,18 @@ export async function loadProviders() {
         ]);
         providerConfigPath = cfgPath || '';
         if (openBtn) openBtn.disabled = !getProviderConfigDir(providerConfigPath);
-        renderProviders(providers || []);
+        const data = providers || [];
+        const loadedJson = JSON.stringify(data);
+        // 数据与上次一致：跳过全量重建，保留当前 DOM（展开状态/搜索过滤/未保存的新增卡片不被打断）
+        if (lastLoadedProvidersJson && loadedJson === lastLoadedProvidersJson && list && list.childElementCount > 0) {
+            return;
+        }
+        lastLoadedProvidersJson = loadedJson;
+        renderProviders(data);
     } catch (err) {
         list.innerHTML = `<div class="error"><p><svg class="i" aria-hidden="true"><use href="#i-alert"></use></svg>加载失败</p><p class="error-detail">${escapeHtml(err.message||err)}</p></div>`;
+        // 失败后允许下次重试重新渲染
+        lastLoadedProvidersJson = '';
         if (openBtn) openBtn.disabled = true;
     }
 }

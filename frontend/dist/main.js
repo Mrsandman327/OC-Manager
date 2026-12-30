@@ -389,7 +389,8 @@ function initMain() {
     // ========================
 
     document.querySelectorAll('.nav-item[data-view="view-providers"]').forEach(item => {
-        item.addEventListener('click', () => setTimeout(loadProviders, 100));
+        // 点击时立即加载（不再延迟 100ms）：首次加载的 loading 在视图显示前就位，避免淡入中途切换内容
+        item.addEventListener('click', () => { loadProviders(); });
     });
 
     // ========================

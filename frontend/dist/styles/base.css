@@ -553,6 +553,30 @@ oc-textarea {
     overflow: hidden;
 }
 
+/* 视图切换入场：display 切换本身不能过渡，只让新面板淡入 + 极轻上移（离场立即完成，避免等待与多面板重叠） */
+@keyframes viewPanelIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes viewPanelFadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+.view-panel.active {
+    animation: viewPanelIn 160ms cubic-bezier(.2, 0, 0, 1);
+}
+/* 工作区内部已有三层面板，整体只淡入不做位移，避免视觉抖动 */
+#view-opencode.active {
+    animation: viewPanelFadeIn 160ms ease-out;
+}
+/* 尊重系统「减少动态效果」设置 */
+@media (prefers-reduced-motion: reduce) {
+    .view-panel.active,
+    #view-opencode.active {
+        animation: none;
+    }
+}
+
 
 
 
