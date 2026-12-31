@@ -132,8 +132,6 @@ function renderSwitcher() {
     if (nameEl) nameEl.textContent = ws.name || '本机工作区';
     const statusEl = document.getElementById('wsSwitchStatusText');
     if (statusEl) statusEl.textContent = statusText(ws);
-    const dot = document.getElementById('wsSwitchDot');
-    if (dot) dot.className = 'ws-dot ' + statusClass(ws.status);
     const btn = document.getElementById('wsSwitchBtn');
     if (btn) {
         const typeLabel = ws.type === 'remote' ? '远端' : '本机';
@@ -163,7 +161,7 @@ function renderWsMenu() {
             ${workspaceTileHtml(ws, 'ws-option-avatar')}
             <span class="ws-option-meta">
                 <span class="ws-option-name">${esc(ws.name)} ${badge}</span>
-                <span class="ws-option-sub"><i class="ws-dot ${statusClass(ws.status)}"></i>${esc(statusText(ws))}</span>
+                <span class="ws-option-sub">${esc(statusText(ws))}</span>
             </span>
             <span class="ws-option-check">${isActive ? '✓' : ''}</span>
         </button>`;
@@ -774,7 +772,7 @@ function ensureDom() {
             <span class="ws-avatar" id="wsSwitchAvatar"></span>
             <span class="ws-switch-text">
                 <span class="ws-switch-name" id="wsSwitchName">本机工作区</span>
-                <span class="ws-switch-status"><i class="ws-dot" id="wsSwitchDot"></i><span id="wsSwitchStatusText">本地</span></span>
+                <span class="ws-switch-status"><span id="wsSwitchStatusText">本地</span></span>
             </span>
             <svg class="ws-switch-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-7 8z"/></svg>
         </button>`;
