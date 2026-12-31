@@ -776,7 +776,7 @@ function ensureDom() {
                 <span class="ws-switch-name" id="wsSwitchName">本机工作区</span>
                 <span class="ws-switch-status"><i class="ws-dot" id="wsSwitchDot"></i><span id="wsSwitchStatusText">本地</span></span>
             </span>
-            <span class="ws-switch-chevron">▾</span>
+            <svg class="ws-switch-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-7 8z"/></svg>
         </button>`;
     }
     if (!document.getElementById('wsRoot')) {

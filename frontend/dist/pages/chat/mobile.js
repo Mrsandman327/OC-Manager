@@ -38,8 +38,10 @@ export function toggleSessions() {
     const client = document.getElementById('webContainer');
     const btn = document.getElementById('btnToggleSessions');
     const hidden = client.classList.toggle('hide-left');
-    btn.textContent = hidden ? '▶' : '◀';
+    // 箭头使用 SVG，方向由 .hide-left 下 CSS 旋转处理，不再改文本字符
     btn.title = hidden ? '显示会话栏' : '隐藏会话栏';
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-expanded', String(!hidden));
 }
 
 /** 切换右侧信息栏的显示/隐藏（桌面端折叠加按钮图标） */
@@ -48,6 +50,8 @@ export function toggleSidepanel() {
     const client = document.getElementById('webContainer');
     const btn = document.getElementById('btnToggleSidepanel');
     const hidden = client.classList.toggle('hide-right');
-    btn.textContent = hidden ? '◀' : '▶';
+    // 箭头使用 SVG，方向由 .hide-right 下 CSS 旋转处理，不再改文本字符
     btn.title = hidden ? '显示信息栏' : '隐藏信息栏';
+    btn.setAttribute('aria-label', btn.title);
+    btn.setAttribute('aria-expanded', String(!hidden));
 }

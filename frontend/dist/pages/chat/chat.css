@@ -127,12 +127,23 @@ button.oc-head-icon-btn svg {
     background: var(--bg-secondary);
     color: var(--text-muted);
     cursor: pointer;
-    font-size: 9px;
     display: flex;
     align-items: center;
     justify-content: center;
     transition: opacity 0.15s, background 0.15s;
     opacity: 0.35;
+}
+/* 侧栏切换按钮内使用面性 SVG 三角箭头，折叠后由 hide-left/hide-right 旋转 180 度 */
+.oc-toggle-btn svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+    fill: currentColor;
+    transition: transform 0.18s ease;
+}
+.oc-client.hide-left .oc-toggle-left svg,
+.oc-client.hide-right .oc-toggle-right svg {
+    transform: rotate(180deg);
 }
 .oc-toggle-btn:hover {
     opacity: 0.9;

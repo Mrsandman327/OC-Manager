@@ -101,11 +101,11 @@
 .ws-switch-status { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-switch-chevron {
     color: var(--text-muted);
-    font-size: 10px;
+    width: 16px;
+    height: 16px;
     flex-shrink: 0;
-    width: 10px;
-    text-align: center;
-    overflow: hidden;
+    display: block;
+    fill: currentColor;
     opacity: 1;
     transition: opacity 0.16s ease, width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
