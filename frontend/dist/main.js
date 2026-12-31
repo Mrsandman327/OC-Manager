@@ -34,7 +34,7 @@ import {
 } from './pages/chat/mobile.js';
 import {
     applyProxyConfig, updateProxyPreview, addUserEnvRow,
-    copyFrontendWebUrl, persistFrontendWebConfigFromInputs, persistFrontendWebPasswordFromInput,
+    copyFrontendWebUrl, copyRemoteAccessUrl, persistFrontendWebConfigFromInputs, persistFrontendWebPasswordFromInput,
     loadFrontendWebConfigToInputs, checkFrontendWebStatus, checkRemoteAccessStatus,
     ensureLanIPv4, autoStartFrontendServices,
 } from './pages/chat/config.js';
@@ -130,6 +130,7 @@ function initMain() {
     // 事件绑定: 服务启动/停止（二合一）
     document.getElementById('btnToggleWeb').addEventListener('click', toggleWeb);
     document.getElementById('btnCopyFrontendWebUrl').addEventListener('click', copyFrontendWebUrl);
+    document.getElementById('btnCopyRemoteAccessUrl')?.addEventListener('click', copyRemoteAccessUrl);
     ['frontendWebHost', 'frontendWebPort'].forEach(id => {
         const el = document.getElementById(id);
         if (el) {

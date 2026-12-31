@@ -266,6 +266,22 @@ export async function copyFrontendWebUrl() {
 }
 
 
+/** 复制远程访问隧道地址到剪贴板 */
+export async function copyRemoteAccessUrl() {
+    const url = store.frontendRemoteURL;
+    if (!url) {
+        showToast('当前没有可复制的远程访问地址', 'warning');
+        return;
+    }
+    try {
+        await copyToClipboard(url);
+        showToast('远程访问地址已复制', 'success');
+    } catch (e) {
+        showApiError('复制失败: ', e);
+    }
+}
+
+
 /** 构造最终 NO_PROXY：默认 localhost,127.0.0.1 + 用户输入（逗号分隔、去重）。 */
 function composeNoProxy(extra) {
     const items = ['localhost', '127.0.0.1'];
@@ -732,6 +748,7 @@ function renderRemoteAccessStatus() {
     const descEl = document.getElementById('remoteAccessDesc');
     const hintEl = document.getElementById('remoteAccessHint');
     const resetBtn = document.getElementById('btnResetRemoteAccess');
+    const copyBtn = document.getElementById('btnCopyRemoteAccessUrl');
     if (sw) sw.checked = !!store.frontendRemoteRunning;
     if (statusEl) {
         statusEl.textContent = remoteStateText(store.frontendRemoteState);
@@ -761,6 +778,7 @@ function renderRemoteAccessStatus() {
         urlEl.href = showUrl ? store.frontendRemoteURL : '#';
         urlEl.classList.toggle('disabled', !showUrl);
     }
+    if (copyBtn) copyBtn.disabled = !showUrl;
     if (descEl) {
         if (store.frontendRemoteState === 'error' && store.frontendRemoteError) {
             descEl.textContent = '错误：' + store.frontendRemoteError;
