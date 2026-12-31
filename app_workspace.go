@@ -56,7 +56,7 @@ func (a *App) getWorkspaceManager() *workspace.Manager {
 			OnEvent: func(workspaceID, eventName, data string) {
 				// 只转发 OpenCode 常规事件，避免把工作区事件再次转发造成反馈放大
 				switch eventName {
-				case "oc-event", "oc-event-error", "sse-lagged":
+				case "oc-event", "oc-event-error", "sse-lagged", "oc-web-status", "oc-update-status":
 				default:
 					return
 				}
@@ -71,6 +71,14 @@ func (a *App) getWorkspaceManager() *workspace.Manager {
 					return
 				}
 				opencode.BroadcastFrontendEvent("oc-workspace-event", string(payload))
+			},
+			OnStatus: func(info model.WorkspaceInfo) {
+				// 远端节点在线/离线/未认证状态变化时实时推送给前端（不含密码）
+				payload, err := json.Marshal(info)
+				if err != nil {
+					return
+				}
+				opencode.BroadcastFrontendEvent("oc-workspace-status", string(payload))
 			},
 		})
 		a.workspaceMgr.Start(context.Background())

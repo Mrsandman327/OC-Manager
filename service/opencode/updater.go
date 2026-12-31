@@ -30,6 +30,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"oc-manager/internal/executil"
@@ -146,6 +147,20 @@ var updateManager = struct {
 // errUpdateCancelled 用户主动取消下载（不进入失败状态）。
 var errUpdateCancelled = errors.New("更新已取消")
 
+// updateApplying 标记应用更新流程正在进行（原子读写）。
+// 用于抑制 updater 内部停服/回滚期间广播中间 stopped，避免其他客户端把更新重启当成手动停止并清空会话/Tab。
+var updateApplying int32
+
+// isUpdateApplying 返回当前是否处于应用更新流程中。
+func isUpdateApplying() bool { return atomic.LoadInt32(&updateApplying) != 0 }
+
+// hasActiveWebSession 返回当前进程是否仍持有已连接的 OpenCode 服务会话。
+func hasActiveWebSession() bool {
+	WebSessMu.Lock()
+	defer WebSessMu.Unlock()
+	return WebSess != nil
+}
+
 // ensureUpdateLoaded 首次调用时从磁盘恢复状态（幂等）。
 func ensureUpdateLoaded() {
 	updateManager.mu.Lock()
@@ -189,14 +204,17 @@ func ensureUpdateLoaded() {
 	}
 }
 
-// persistUpdateStateLocked 状态落盘（持锁调用；失败静默——持久化是增强非硬需求）。
+// persistUpdateStateLocked 状态落盘并广播（持锁调用；失败静默——持久化是增强非硬需求）。
 func persistUpdateStateLocked() {
-	dir := updateDir()
-	if dir == "" {
-		return
-	}
 	raw, err := json.Marshal(updateManager.status)
 	if err != nil {
+		return
+	}
+	// 状态变化同步给本机桌面/浏览器及其他 OC Manager：
+	// 相位变化立即通知，下载字节进度由接收端收到事件后自行轮询 GetOpenCodeUpdateStatus。
+	BroadcastFrontendEvent("oc-update-status", string(raw))
+	dir := updateDir()
+	if dir == "" {
 		return
 	}
 	_ = os.MkdirAll(dir, 0o755)
@@ -652,6 +670,9 @@ func extractFromTarGz(archivePath, dest string) error {
 // ApplyUpdate 完成更新。hostname/port/password/proxy 用于更新后重启服务
 // （与 StartOpenCodeWeb 同参；在服务原本运行的前提下）。
 func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyConfig) model.UpdateStatus {
+	// useLocalConfig：调用方未提供启动配置（远端工作区转发）时，
+	// 重启服务沿用本机已有配置与代理环境，避免把调用方本机配置写入当前节点。
+	useLocalConfig := hostname == "" && port <= 0
 	ensureUpdateLoaded()
 	updateManager.mu.Lock()
 	if updateManager.status.Phase != model.UpdatePhaseReady {
@@ -660,6 +681,20 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 		return st
 	}
 	version := updateManager.status.Version
+	// 先置更新标志再写入/广播 applying 状态：确保其他客户端收到 applying 后立即触发的
+	// StopOpenCodeWeb 也能识别为更新流程，不会广播中间 stopped。
+	atomic.StoreInt32(&updateApplying, 1)
+	// 立即注册复位 defer，确保后续任何路径（含极端 panic）都不会残留 updateApplying 标志；
+	// 更新应用期间抑制 StopOpenCodeWeb 的中间停止广播：更新成功会由 StartOpenCodeWeb 广播 started，
+	// 各端界面只需刷新树/状态，不会把更新重启误判为手动停止而清空当前会话、Tab 与消息缓存。
+	// 结束时若服务最终未恢复运行（停服/回滚失败），先补发 stopped 再清更新标志，避免事件顺序交错。
+	serviceTouched := false
+	defer func() {
+		if serviceTouched && !hasActiveWebSession() {
+			BroadcastFrontendEvent("oc-web-status", "stopped")
+		}
+		atomic.StoreInt32(&updateApplying, 0)
+	}()
 	updateManager.status.Phase = model.UpdatePhaseApplying
 	persistUpdateStateLocked()
 	updateManager.mu.Unlock()
@@ -671,8 +706,7 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 		updateManager.mu.Unlock()
 		return st
 	}
-	// serviceTouched 记录服务是否被本次更新停止/重启过（早期失败时为 false）
-	serviceTouched := false
+	// serviceTouched 记录服务是否被本次更新停止/重启过（早期失败时为 false；已在函数顶部声明并用于 defer）
 	applyFailed := func(msg string, rolledBack bool) model.UpdateStatus {
 		return finish(model.UpdateStatus{Phase: model.UpdatePhaseFailed, Version: version, Error: msg, RolledBack: rolledBack, ServiceTouched: serviceTouched})
 	}
@@ -701,9 +735,15 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 		wasRunning = true
 	}
 
+	startService := func() model.WebResult {
+		if useLocalConfig {
+			return StartOpenCodeWeb(0, "", "", model.ProxyConfig{})
+		}
+		return StartOpenCodeWeb(port, hostname, password, proxy)
+	}
 	restart := func() {
 		if wasRunning {
-			_ = StartOpenCodeWeb(port, hostname, password, proxy)
+			_ = startService()
 		}
 	}
 
@@ -738,14 +778,14 @@ func ApplyUpdate(hostname string, port int, password string, proxy model.ProxyCo
 
 	// 4) 重启服务
 	if wasRunning {
-		if res := StartOpenCodeWeb(port, hostname, password, proxy); res.Error != "" {
+		if res := startService(); res.Error != "" {
 			// 失败的新版本可能已经拉起了进程（只是健康检查失败）：先尽量停掉，
 			// 避免回滚启动旧版本时被「已有 OpenCode 服务正在运行」拦截。
 			_ = StopOpenCodeWeb()
 			// 新版本启动失败：回滚并恢复旧版本服务
 			_ = os.Remove(binPath)
 			_ = os.Rename(bak, binPath)
-			if rres := StartOpenCodeWeb(port, hostname, password, proxy); rres.Error != "" {
+			if rres := startService(); rres.Error != "" {
 				return applyFailed("新版本启动失败，已回滚但旧版本服务启动异常: "+rres.Error, true)
 			}
 			return applyFailed("新版本启动失败，已回滚: "+res.Error, true)

@@ -19,6 +19,7 @@ import { scheduleSubtaskExtraction, scheduleSubtaskActivityRefresh } from './sid
 import { showPermissionRequest, closePermissionModal, isOpenOrSubtask } from './permission.js';
 import { enqueueSubtaskQuestion, closeSubtaskQuestion } from './subtask-question.js';
 import { adaptEvent, normalizeStatuses } from '../../core/v2compat.js';
+import { refreshSchedulePanel } from './schedules.js';
 
 // ============================
 // SSE 事件处理
@@ -55,9 +56,10 @@ function scheduleEventStreamRecovery() {
     eventRecoveryAttempts++;
     eventRecoveryTimer = setTimeout(function() {
         eventRecoveryTimer = 0;
-        // 后端协程异常退出时 backendStarted 仍是 true，必须复位才会重新调用
+        // 后端协程异常退出时 backendStarted 仍是 true，必须复位才会重新调用；
+        // 服务停止态只绑定监听，避免再次调用 StartOpenCodeEvents 形成错误循环
         startEventStream.backendStarted = false;
-        startEventStream();
+        startEventStream({ bindOnly: !store.webRunning });
     }, delay);
 }
 
@@ -68,6 +70,11 @@ function scheduleEventStreamRecovery() {
 function dispatchV2Event(v2event) {
     const v2type = v2event && v2event.type;
     const v2sid = v2event && v2event.data && v2event.data.sessionID;
+    // 会话执行结束时刷新定时任务面板（定时任务可能刚触发了一次执行）；
+    // 自动化条目变更没有可确认的 v2 事件名，跨端修改由窗口聚焦/状态刷新兜底
+    if (typeof v2type === 'string' && isExecutionEndEvent(v2type)) {
+        requestScheduleRefresh();
+    }
     // 活动事件推断 busy：服务端不一定在“开始执行”时发 session.status（旁观客户端
     // 打开会话后其它客户端才发起执行时尤其明显）。收到属于该会话的任意执行活动，
     // 即视为运行中——让 Web 端/多客户端不依赖轮询也能同步按钮。
@@ -177,6 +184,68 @@ export function parseEventPayload(raw) {
     } catch { return { type: 'raw', data: raw }; }
 }
 
+/** 事件流异常/重连成功时，节流（带尾随补发）请求一次服务状态刷新：
+ *  服务被外部停止/崩溃时不会有 oc-web-status 广播，靠这里触发 checkWebStatus 纠正启停状态并清理残留界面。 */
+let webStatusRefreshAt = 0;
+let webStatusRefreshTimer = 0;
+function requestWebStatusRefresh() {
+    // 捕获触发时的激活工作区：尾随定时器执行前若已切换工作区，丢弃旧刷新
+    const wid = store.activeWorkspaceId || 'local';
+    const run = () => {
+        webStatusRefreshTimer = 0;
+        if ((store.activeWorkspaceId || 'local') !== wid) return;
+        webStatusRefreshAt = Date.now();
+        window.dispatchEvent(new CustomEvent('oc-web-status-changed', { detail: { workspaceId: wid } }));
+    };
+    const wait = webStatusRefreshAt + 2000 - Date.now();
+    if (wait <= 0) { run(); return; }
+    if (webStatusRefreshTimer) return;
+    webStatusRefreshTimer = setTimeout(run, wait);
+}
+
+/** 自动化/会话执行结束事件后，节流（带尾随补发）刷新当前会话的定时任务面板，使跨端修改/自动运行结果及时同步。 */
+let scheduleRefreshAt = 0;
+let scheduleRefreshTimer = 0;
+function requestScheduleRefresh() {
+    // 捕获入队时的会话与工作区：执行前若已切换/换会话则放弃，避免刷新到错误上下文
+    const sid = store.currentSessionId || '';
+    const wid = store.activeWorkspaceId || 'local';
+    const epoch = store.workspaceEpoch || 0;
+    const run = () => {
+        scheduleRefreshTimer = 0;
+        scheduleRefreshAt = Date.now();
+        if ((store.workspaceEpoch || 0) !== epoch || (store.activeWorkspaceId || 'local') !== wid) return;
+        if ((store.currentSessionId || '') !== sid) return;
+        try { refreshSchedulePanel({ sessionID: sid }); } catch (_) { /* 忽略 */ }
+    };
+    const wait = scheduleRefreshAt + 1500 - Date.now();
+    if (wait <= 0) { run(); return; }
+    if (scheduleRefreshTimer) return;
+    scheduleRefreshTimer = setTimeout(run, wait);
+}
+
+// 工作区切换时清理未触发的刷新定时器，避免旧工作区的尾随回调作用到新工作区
+window.addEventListener('oc-workspace-switching', () => {
+    clearTimeout(webStatusRefreshTimer);
+    webStatusRefreshTimer = 0;
+    webStatusRefreshAt = 0;
+    clearTimeout(scheduleRefreshTimer);
+    scheduleRefreshTimer = 0;
+    scheduleRefreshAt = 0;
+});
+
+/** 解析并转发本机工作区节点状态变化（由 Go 端广播的 WorkspaceInfo JSON）。 */
+function dispatchWorkspaceStatus(raw) {
+    let info;
+    try {
+        info = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch (_) {
+        return;
+    }
+    if (!info || !info.id) return;
+    window.dispatchEvent(new CustomEvent('oc-workspace-status-changed', { detail: info }));
+}
+
 /** 处理远端工作区事件：由当前端 Go 后端转发，载荷为 { workspaceId, name, data }。
  *  只处理当前激活工作区的事件，避免其他远端节点的事件串入当前界面。 */
 function handleWorkspaceEvent(raw) {
@@ -196,15 +265,27 @@ function handleWorkspaceEvent(raw) {
     } else if (name === 'oc-event-error') {
         showThrottledToast('es-error', '事件流异常: ' + data, 'error');
         scheduleEventStreamRecovery();
+        // 事件流异常也可能是 OpenCode 已停止/崩溃：触发状态刷新，停止态会自动清理会话界面
+        requestWebStatusRefresh();
     } else if (name === 'sse-lagged') {
         showThrottledToast('es-lagged', '事件流已重连，正在补齐消息...', 'warning');
         loadMessages();
         refreshSessionStatusFromActive(store.currentSessionId);
+        // 重连成功时顺带纠正服务启停状态（断线期间可能发生重启/停止）
+        requestWebStatusRefresh();
+    } else if (name === 'oc-web-status') {
+        window.dispatchEvent(new CustomEvent('oc-web-status-changed', { detail: { workspaceId: payload.workspaceId } }));
+    } else if (name === 'oc-update-status') {
+        // 远端节点的更新进度/就绪状态变化
+        window.dispatchEvent(new CustomEvent('oc-update-status-changed', { detail: { workspaceId: payload.workspaceId } }));
     }
 }
 
 /** 启动 SSE 事件流连接（Wails v3 事件 / 浏览器 EventSource 双模式） */
-export function startEventStream() {
+export function startEventStream(options) {
+    // bindOnly：只绑定前端事件监听，不请求后端启动 OpenCode 事件转发。
+    // 服务停止态下使用，避免对端已停止时反复调用 StartOpenCodeEvents 形成错误循环。
+    const bindOnly = !!(options && options.bindOnly);
     if (isDesktopRuntime() && !startEventStream.bound) {
         // 桌面模式：订阅 wails3 运行时事件。
         // 回调参数为 WailsEvent 对象（{ name, data, sender }），业务载荷在 ev.data。
@@ -220,10 +301,25 @@ export function startEventStream() {
                 if ((store.activeWorkspaceId || 'local') !== 'local') return;
                 showThrottledToast('es-error', '事件流异常: ' + ev.data, 'error');
                 scheduleEventStreamRecovery();
+                requestWebStatusRefresh();
             });
             // 远端工作区事件（当前端后端转发，带 workspaceId）
             rt.Events.On('oc-workspace-event', (ev) => {
                 handleWorkspaceEvent(ev.data);
+            });
+            // 本机 OpenCode 服务启停状态变化（可能由其它 OC Manager 通过接口启动/停止）
+            rt.Events.On('oc-web-status', () => {
+                if ((store.activeWorkspaceId || 'local') !== 'local') return;
+                window.dispatchEvent(new Event('oc-web-status-changed'));
+            });
+            // 本机 OpenCode 更新状态变化（下载/准备/就绪/失败）
+            rt.Events.On('oc-update-status', () => {
+                if ((store.activeWorkspaceId || 'local') !== 'local') return;
+                window.dispatchEvent(new Event('oc-update-status-changed'));
+            });
+            // 远端工作区节点状态变化（在线/连接中/离线/未认证）
+            rt.Events.On('oc-workspace-status', (ev) => {
+                dispatchWorkspaceStatus(ev.data);
             });
             // 后端重连成功（或浏览器端缓冲溢出）时通知补齐：
             // 断线期间的增量事件已丢失，必须全量拉一次，否则卡片停在残缺状态。
@@ -233,6 +329,7 @@ export function startEventStream() {
                 loadMessages();
                 // 断线期间可能丢了 idle 事件：同时用 active 快照纠偏当前会话状态
                 refreshSessionStatusFromActive(store.currentSessionId);
+                requestWebStatusRefresh();
             });
         }).catch((err) => {
             // 加载失败时复位标记，使下次调用有机会重试
@@ -253,10 +350,25 @@ export function startEventStream() {
             if ((store.activeWorkspaceId || 'local') !== 'local') return;
             showThrottledToast('es-error', '事件流异常: ' + (event.data || '连接已断开'), 'error');
             scheduleEventStreamRecovery();
+            requestWebStatusRefresh();
         });
         // 远端工作区事件（当前端后端转发，带 workspaceId）
         es.addEventListener('oc-workspace-event', (event) => {
             handleWorkspaceEvent(event.data);
+        });
+        // 本机 OpenCode 服务启停状态变化（可能由其它 OC Manager 通过接口启动/停止）
+        es.addEventListener('oc-web-status', () => {
+            if ((store.activeWorkspaceId || 'local') !== 'local') return;
+            window.dispatchEvent(new Event('oc-web-status-changed'));
+        });
+        // 本机 OpenCode 更新状态变化（下载/准备/就绪/失败）
+        es.addEventListener('oc-update-status', () => {
+            if ((store.activeWorkspaceId || 'local') !== 'local') return;
+            window.dispatchEvent(new Event('oc-update-status-changed'));
+        });
+        // 远端工作区节点状态变化（在线/连接中/离线/未认证）
+        es.addEventListener('oc-workspace-status', (event) => {
+            dispatchWorkspaceStatus(event.data);
         });
         // 服务端缓冲溢出、客户端即将被剔除前发来的显式通知：
         // 说明这段时间的事件已丢失，缓存可能残缺（缺正文/思考 part），
@@ -267,6 +379,7 @@ export function startEventStream() {
             loadMessages();
             // 事件丢失后同时用 active 快照纠偏运行状态，避免按钮卡在错误状态
             refreshSessionStatusFromActive(store.currentSessionId);
+            requestWebStatusRefresh();
         });
         es.onerror = () => {
             // SSE 请求拿不到 HTTP 状态码：会话失效（改密码/服务重启/过期）时 /events 返回 401，
@@ -286,6 +399,7 @@ export function startEventStream() {
                     startEventStream.eventSource = null;
                 }
                 scheduleEventStreamRecovery();
+                requestWebStatusRefresh();
             } else {
                 reconnectAttempts++;
                 if (reconnectAttempts >= 3) {
@@ -313,7 +427,7 @@ export function startEventStream() {
     // （例如每次点击侧栏 OpenCode 视图），若无条件重调会不断重建后端 SSE 连接并造成事件丢失。
     // 用一次性标记（同 startEventStream.bound 模式）避免重复；服务停止时在
     // stopWeb() 与 checkWebStatus() 中复位，保证重启后能重新建立连接。
-    if (api.StartOpenCodeEvents && !startEventStream.backendStarted) {
+    if (!bindOnly && api.StartOpenCodeEvents && !startEventStream.backendStarted) {
         startEventStream.backendStarted = true;
         // 调用失败或后端返回业务错误（如服务未启动）时复位标记，使下次有机会重试
         api.StartOpenCodeEvents().then((res) => {

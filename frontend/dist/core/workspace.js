@@ -22,6 +22,9 @@ import { disposeTerminals } from '../pages/filebrowser/terminal.js';
 let domReady = false;
 let eventsBound = false;
 let menuOpen = false;
+// 节点状态推送版本号：refreshWorkspaces 拉取期间若收到状态推送，
+// 合并响应时保留推送写入的较新状态字段，避免被列表响应的旧状态覆盖
+let workspaceStatusSeq = 0;
 let manageOverlayOpen = false;
 let editingId = '';
 let loginTargetId = '';
@@ -674,13 +677,66 @@ function requestSwitchWorkspace(id) {
 }
 
 /* ============================================================
+   工作区状态实时同步
+   ============================================================ */
+/** 处理后端推送的节点状态变化（WorkspaceInfo）：更新对应工作区并重绘相关界面。 */
+function applyWorkspaceStatusEvent(info) {
+    if (!info || !info.id) return;
+    const ws = (store.workspaces || []).find((w) => w.id === info.id);
+    if (!ws) return;
+    workspaceStatusSeq++;
+    const prevStatus = ws.status || '';
+    let changed = false;
+    if (info.status !== undefined && ws.status !== info.status) {
+        ws.status = info.status;
+        changed = true;
+    }
+    if (info.error !== undefined && (ws.error || '') !== (info.error || '')) {
+        ws.error = info.error;
+        changed = true;
+    }
+    if (info.latencyMs !== undefined && (ws.latencyMs || 0) !== (info.latencyMs || 0)) {
+        ws.latencyMs = info.latencyMs;
+        changed = true;
+    }
+    if (!changed) return;
+    // renderSwitcher 内部已重建切换器、下拉菜单与管理列表，这里只需在菜单打开时同步位置
+    try { renderSwitcher(); } catch (_) {}
+    if (menuOpen) {
+        try { positionWsMenu(); } catch (_) {}
+    }
+    // 当前激活的远端工作区状态变化提示一次；重连循环的 offline↔connecting 不重复弹提示
+    // 未认证按后端错误文案区分（密码错误/缺少密码/登录会话失效）
+    if ((store.activeWorkspaceId || 'local') === ws.id && ws.type === 'remote') {
+        if (prevStatus === 'online' && ws.status === 'offline') {
+            showToast('工作区「' + ws.name + '」连接已断开，正在重连', 'warning');
+        } else if (ws.status === 'unauthenticated' && prevStatus !== 'unauthenticated') {
+            showToast('工作区「' + ws.name + '」' + (ws.error || '需要重新登录'), 'warning');
+        }
+    }
+}
+
+/* ============================================================
    工作区列表刷新
    ============================================================ */
 /** 静默刷新工作区列表与状态（菜单打开、保存/删除/登录后调用） */
 export async function refreshWorkspaces() {
     try {
+        const seqAtStart = workspaceStatusSeq;
         const list = await api.ListWorkspaces();
         if (!Array.isArray(list)) return;
+        if (workspaceStatusSeq !== seqAtStart) {
+            // 拉取期间收到过状态推送：保留推送写入的状态字段，其余字段（名称/地址等）仍用最新列表
+            const prevById = new Map((store.workspaces || []).map((w) => [w.id, w]));
+            list.forEach((w) => {
+                const prev = prevById.get(w.id);
+                if (prev) {
+                    w.status = prev.status;
+                    w.error = prev.error;
+                    w.latencyMs = prev.latencyMs;
+                }
+            });
+        }
         store.workspaces = list;
         const active = store.activeWorkspaceId || 'local';
         if (!list.some((w) => w.id === active)) {
@@ -843,6 +899,11 @@ function resetPasswordVisibility(inputId, buttonId) {
 function bindEvents() {
     if (eventsBound) return;
     eventsBound = true;
+
+    // 节点状态变化由后端实时推送（在线/连接中/离线/未认证）：更新列表并重绘切换器、菜单与管理弹窗
+    window.addEventListener('oc-workspace-status-changed', (ev) => {
+        applyWorkspaceStatusEvent(ev && ev.detail);
+    });
 
     document.getElementById('wsSwitchBtn')?.addEventListener('click', (e) => {
         e.stopPropagation();

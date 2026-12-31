@@ -218,6 +218,23 @@ func ensureServiceConfig(hostname string, port int, password string) error {
 //
 // 说明：本程序不再自动连接"已经运行的服务"——必须由本程序自己启动（见步骤 2 拦截）。
 func StartOpenCodeWeb(port int, hostname string, password string, proxy model.ProxyConfig) model.WebResult {
+	// useLocalConfig：调用方未提供启动配置（hostname 为空且 port<=0）时，
+	// 沿用本机 OpenCode 已有的 service.json 配置，并保留原有代理/用户环境变量。
+	// 远端工作区从其他 OC Manager 转发启动请求时走此路径，避免把调用方本机配置写入当前节点。
+	useLocalConfig := hostname == "" && port <= 0
+	if useLocalConfig {
+		if cfg := readServiceConfig(); cfg != nil {
+			if cfg.Hostname != "" {
+				hostname = cfg.Hostname
+			}
+			if cfg.Port > 0 {
+				port = cfg.Port
+			}
+			if cfg.Password != "" {
+				password = cfg.Password
+			}
+		}
+	}
 	if hostname == "" {
 		hostname = defaultHostname
 	}
@@ -226,19 +243,26 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	}
 	// 记录自定义环境变量：后续 runOpencodeService("start") 等命令会把它们注入
 	// 服务进程环境（与便携 XDG 同一位置），插件和 MCP 子进程都能读到。
-	setUserServiceEnv(proxy.UserEnv)
+	// 使用本机已有配置时保留原环境/代理，不应用调用方传入的空配置。
+	if !useLocalConfig {
+		setUserServiceEnv(proxy.UserEnv)
+	}
 
 	// 1) 本会话已连接的服务
 	WebSessMu.Lock()
 	if WebSess != nil {
 		h, p, pwd := WebSess.hostname, WebSess.port, WebSess.password
 		WebSessMu.Unlock()
-		if h != hostname || p != port {
+		// 使用本机已有配置（远端发起的启动）时，本进程已连接的服务直接视为运行中，
+		// 不做地址/端口冲突拦截，避免对端收到「已启动/修改地址前请先停止」的错误。
+		if !useLocalConfig && (h != hostname || p != port) {
 			return model.WebResult{Error: "OpenCode 服务已启动；修改地址或端口前请先停止服务"}
 		}
 		health, version, _ := getOpenCodeHealthWithAuth(h, p, pwd)
 		// 已连接分支同样保证事件转发存在（幂等），与「成功返回即转发可用」的不变量一致
 		_ = StartOpenCodeEvents()
+		// 通知所有已连接客户端刷新启停状态（远端工作区与多浏览器端可能由其他端触发）
+		BroadcastFrontendEvent("oc-web-status", "started")
 		return model.WebResult{Running: true, Success: true, URL: fmt.Sprintf("http://%s:%d", h, p), Health: health, Version: version}
 	}
 	WebSessMu.Unlock()
@@ -261,8 +285,10 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	if err := ensureServiceConfig(hostname, port, password); err != nil {
 		return model.WebResult{Error: err.Error()}
 	}
-	// 代理设置（best effort）：写入服务进程环境变量
-	applyProxyToService(proxy)
+	// 代理设置（best effort）：写入服务进程环境变量；使用本机已有配置时保留原代理设置
+	if !useLocalConfig {
+		applyProxyToService(proxy)
+	}
 
 	// 5) 启动共享服务
 	if out, err := runOpencodeService("start"); err != nil {
@@ -293,6 +319,8 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	// 服务启动成功即保证事件转发可用：StopOpenCodeWeb 会停掉转发，
 	// 热更新等内部重启路径不一定再走前端 startEventStream()，这里负责恢复（幂等）。
 	_ = StartOpenCodeEvents()
+	// 通知本机窗口、浏览器及通过远端工作区连接的客户端刷新启停状态
+	BroadcastFrontendEvent("oc-web-status", "started")
 	return model.WebResult{Running: true, Success: true, URL: fmt.Sprintf("http://%s:%d", h, p), Health: health, Version: version}
 }
 
@@ -358,6 +386,18 @@ func buildNoProxy(extra string) string {
 
 // StopOpenCodeWeb 停止 OpenCode 共享后台服务（真停止并清理注册文件）。
 func StopOpenCodeWeb() model.WebResult {
+	// 在函数入口快照更新标志：按调用发起时的语义决定是否抑制 stopped 广播，
+	// 避免调用返回时更新流程恰好结束并复位标志，导致把更新期间的停服误广播成手动停止。
+	suppressStopped := isUpdateApplying()
+	// 统一在此广播停止状态：覆盖用户手动停止、更新停服/回滚等所有内部调用路径。
+	// 无论停止成功失败都通知，前端收到后会重新查询服务状态进行纠偏。
+	// 例外：更新应用流程进行中不广播中间 stopped，由 ApplyUpdate 结束后按最终状态补发，
+	// 避免各端把更新重启当成手动停止而清空正在使用的会话/Tab。
+	defer func() {
+		if !suppressStopped {
+			BroadcastFrontendEvent("oc-web-status", "stopped")
+		}
+	}()
 	StopOpenCodeEvents()
 
 	WebSessMu.Lock()

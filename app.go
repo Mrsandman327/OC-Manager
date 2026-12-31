@@ -612,6 +612,7 @@ func (a *App) SaveMcpTimeouts(t model.McpTimeout) model.SaveResult {
 
 // StartOpenCodeWeb 启动（或连接）OpenCode v2 共享后台服务。
 func (a *App) StartOpenCodeWeb(port int, hostname string, password string, proxy model.ProxyConfig) model.WebResult {
+	// 启停状态广播已下沉到 opencode 包内部，覆盖更新重启等内部调用路径
 	return opencode.StartOpenCodeWeb(port, hostname, password, proxy)
 }
 

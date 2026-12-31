@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"oc-manager/model"
@@ -42,6 +43,8 @@ type Options struct {
 	SelfAddresses func() []string
 	// OnEvent 转发远端事件：workspaceID、事件名（如 oc-event）、事件数据。
 	OnEvent func(workspaceID, eventName, data string)
+	// OnStatus 节点状态变化回调（不含密码）；用于前端实时同步工作区在线/离线/未认证状态。
+	OnStatus func(info model.WorkspaceInfo)
 	// HTTPClient 供测试注入（可选）。
 	HTTPClient *http.Client
 }
@@ -58,27 +61,49 @@ type node struct {
 	latencyMs int64
 	cancel    context.CancelFunc
 	done      chan struct{}
+	// onStatus 状态变化回调（创建节点时由 Manager 注入，锁外调用避免死锁）
+	onStatus func(info model.WorkspaceInfo)
 }
 
 // setStatus 更新节点状态；离线/未认证时清空延迟，在线时记录最新延迟。
+// 状态/错误/延迟实际变化时，锁外回调 onStatus 供前端实时更新工作区节点状态。
 func (n *node) setStatus(status, errText string, latencyMs int64) {
 	n.mu.Lock()
-	defer n.mu.Unlock()
+	changed := n.status != status || n.lastErr != errText
 	n.status = status
 	n.lastErr = errText
 	if status == StatusOnline {
 		if latencyMs > 0 {
+			if n.latencyMs != latencyMs {
+				changed = true
+			}
 			n.latencyMs = latencyMs
 		}
 	} else {
+		if n.latencyMs != 0 {
+			changed = true
+		}
 		n.latencyMs = 0
 	}
+	if !changed || n.onStatus == nil {
+		n.mu.Unlock()
+		return
+	}
+	info := n.infoLocked()
+	cb := n.onStatus
+	n.mu.Unlock()
+	cb(info)
 }
 
 // info 构造节点对外信息（不含密码）。
 func (n *node) info() model.WorkspaceInfo {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.infoLocked()
+}
+
+// infoLocked 在已持有 n.mu 时构造节点对外信息（不含密码）。
+func (n *node) infoLocked() model.WorkspaceInfo {
 	status := n.status
 	if status == "" {
 		status = StatusOffline
@@ -92,6 +117,17 @@ func (n *node) info() model.WorkspaceInfo {
 		Status:      status,
 		Error:       n.lastErr,
 		LatencyMs:   n.latencyMs,
+	}
+}
+
+// emitStatus 将节点状态变化回调给上层（未配置回调时忽略）。
+func (m *Manager) emitStatus(info model.WorkspaceInfo) {
+	// 管理器关闭后（应用退出/替换管理器）不再回调，避免访问已销毁的 Wails 发射器
+	if atomic.LoadInt32(&m.closedFlag) != 0 {
+		return
+	}
+	if m.opts.OnStatus != nil {
+		m.opts.OnStatus(info)
 	}
 }
 
@@ -109,9 +145,11 @@ type Manager struct {
 	order   []string
 	started bool
 	closed  bool
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	// closedFlag 是 closed 的原子副本，供状态回调在无锁场景下判断管理器是否已关闭
+	closedFlag int32
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
 }
 
 // NewManager 创建管理器并加载配置（不主动连接，Start 后再探测）。
@@ -135,7 +173,8 @@ func NewManager(opts Options) *Manager {
 			cfg:  cfg,
 			base: opts.HTTPClient,
 			// 已保存的节点在 Start 后会立即探测；初始记为连接中，避免前端误判为离线
-			status: StatusConnecting,
+			status:   StatusConnecting,
+			onStatus: m.emitStatus,
 		}
 		m.order = append(m.order, cfg.ID)
 	}
@@ -174,6 +213,7 @@ func (m *Manager) Close() {
 		return
 	}
 	m.closed = true
+	atomic.StoreInt32(&m.closedFlag, 1)
 	cancel := m.cancel
 	m.cancel = nil
 	m.mu.Unlock()
@@ -254,7 +294,7 @@ func (m *Manager) Add(ctx context.Context, input model.RemoteWorkspaceInput) (mo
 		URL:      normalized,
 		Password: input.Password,
 	}
-	n := &node{cfg: cfg, base: m.opts.HTTPClient, status: StatusConnecting}
+	n := &node{cfg: cfg, base: m.opts.HTTPClient, status: StatusConnecting, onStatus: m.emitStatus}
 
 	m.mu.Lock()
 	if m.closed {

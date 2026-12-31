@@ -16,7 +16,7 @@ import { getNetworkConfig } from './config.js';
 import { startEventStream, refreshSessionStatusFromActive } from './events.js';
 import { renderTabsBar } from './tabs.js';
 import { buildTree } from './tree.js';
-import { loadAgentModelSelectors } from './session.js';
+import { loadAgentModelSelectors, resetSessionViewState } from './session.js';
 import { initSearch, initUserNav } from './search.js';
 import { initSchedules, refreshSchedulePanel } from './schedules.js';
 import { unwrap } from '../../core/v2compat.js';
@@ -36,15 +36,26 @@ function resolveServicePort() {
 
 /** 检测 OpenCode 服务运行状态 */
 export async function checkWebStatus() {
+    // 记录发起时的工区代数：异步返回后若已切换工作区，必须放弃旧响应，
+    // 避免把旧工作区的状态/清理动作写到新工作区（尤其 resetClientStateAfterStop 是破坏性清理）。
+    const epoch = store.workspaceEpoch || 0;
     try {
         const config = getNetworkConfig();
+        // 远端工作区：口令/地址属于远端节点自身配置，不能把本机配置提交给远端接口
+        const remote = isRemoteWorkspaceActive();
         // OpenCode v2 的服务需要 Basic 认证：把用户填写的口令交给后端，
         // 使「连接外部已启动的服务」也能通过鉴权。
         // 由 OC Manager 自己拉起的服务不依赖此口令（后端从启动输出自动解析）。
-        if (config.servicePassword && api.SetServerPassword) {
+        if (!remote && config.servicePassword && api.SetServerPassword) {
             try { await api.SetServerPassword(config.servicePassword); } catch (_) { /* 旧后端无此方法，忽略 */ }
         }
-        const status = await api.GetWebStatus(config.serviceHost, resolveServicePort());
+        if ((store.workspaceEpoch || 0) !== epoch) return;
+        const wasRunning = !!store.webRunning;
+        const status = await api.GetWebStatus(
+            remote ? '' : config.serviceHost,
+            remote ? 0 : resolveServicePort()
+        );
+        if ((store.workspaceEpoch || 0) !== epoch) return;
         store.webRunning = status.running;
         store.webURL = status.url || '';
         store.serverStatus = normalizeServerStatus(status);
@@ -58,18 +69,34 @@ export async function checkWebStatus() {
             buildTree();
             loadServiceStatus();
             loadAgentModelSelectors(currentDir());
+            refreshSchedulePanel();
         } else {
             // 服务未运行（含被外部停止）：复位后端 SSE 标记，
-            // 避免下次启动时被误判为已建立而不再调用 StartOpenCodeEvents
+            // 避免下次启动时被误判为已建立而不再调用 StartOpenCodeEvents；
+            // 同时仍要建立事件监听/浏览器 SSE 通道，才能及时收到 oc-web-status
+            // （例如由其它 OC Manager 通过工作区接口启动本机 OpenCode）
             startEventStream.backendStarted = false;
+            // 只绑定前端事件监听，不请求后端启动事件转发（服务已停止，调用 StartOpenCodeEvents 无意义且会形成错误循环）
+            startEventStream({ bindOnly: true });
+            // 之前有运行态界面（会话列表/会话区/属性面板/Tab 等）时，清理残留状态；
+            // 覆盖「另一端点击停止」只收到状态事件、未走 stopWeb 的情况
+            const hasStaleUI = !!store.currentSessionId || (store.sessions && store.sessions.length > 0) ||
+                (store.openTabs && store.openTabs.length > 0);
+            if (wasRunning || hasStaleUI) resetClientStateAfterStop();
             renderServiceStatus();
         }
     } catch (e) {
         console.warn('GetWebStatus failed:', e);
+        // 状态查询失败（后端刚启动/网络抖动）也要确保前端事件监听已绑定，
+        // 否则后续 oc-web-status / oc-workspace-status 推送全部收不到
+        try { startEventStream({ bindOnly: true }); } catch (_) { /* 忽略绑定失败 */ }
+        if ((store.workspaceEpoch || 0) !== epoch) return;
         store.serverStatus = normalizeServerStatus(null);
         renderServiceStatus();
+    } finally {
+        // 放在 finally：即使因工作区切换提前返回也照常调度初始化（只依赖 DOM，不依赖当前工作区）
+        setTimeout(function() { initSearch(); initUserNav(); initSchedules(); }, 500);
     }
-    setTimeout(function() { initSearch(); initUserNav(); initSchedules(); }, 500);
 }
 
 // ============================
@@ -85,13 +112,20 @@ export async function checkWebStatus() {
 /** 加载服务健康状态（Server / MCP / 插件） */
 export async function loadServiceStatus() {
     const config = getNetworkConfig();
+    const epoch = store.workspaceEpoch || 0;
     try {
         // v2：/api/mcp（MCP 运行时状态）与 /api/plugin（插件运行时状态）。
         // 目录来源：不再依赖「当前会话」，改为**服务端默认 location**
         // （GET /api/location 不带 location 参数，即官方文档的 "the server default location"）。
         // 这样启动/连接服务后即可取模型与 MCP/插件状态，与是否打开会话解耦。
         const dir = await resolveServiceDefaultDir();
-        const web = await api.GetWebStatus(config.serviceHost, resolveServicePort()).catch(() => null);
+        if ((store.workspaceEpoch || 0) !== epoch) return;
+        const remote = isRemoteWorkspaceActive();
+        const web = await api.GetWebStatus(
+            remote ? '' : config.serviceHost,
+            remote ? 0 : resolveServicePort()
+        ).catch(() => null);
+        if ((store.workspaceEpoch || 0) !== epoch) return;
         if (web) {
             store.webRunning = !!web.running;
             store.webURL = web.url || '';
@@ -105,12 +139,13 @@ export async function loadServiceStatus() {
         loadAgentModelSelectors(effectiveDir, true);
         // MCP/插件放后台并行拉取，完成后单独刷新服务面板；失败不影响其余 UI。
         fetchMcpPlugin(effectiveDir)
-            .then(() => { renderServiceStatus(); })
+            .then(() => { if ((store.workspaceEpoch || 0) === epoch) renderServiceStatus(); })
             .catch(() => {});
         updateWebUI();
         renderServiceStatus();
         scheduleMcpPluginRefresh(effectiveDir);
     } catch (e) {
+        if ((store.workspaceEpoch || 0) !== epoch) return;
         store.serverStatus = normalizeServerStatus(null);
         store.mcpStatus = null;
         store.pluginStatus = null;
@@ -132,6 +167,54 @@ window.addEventListener('oc-workspace-switching', () => {
     serviceDefaultDir = '';
     mcpPluginRetryGen++;
     clearTimeout(mcpPluginRetryTimer);
+    // 清理旧工作区的状态刷新节流定时器，避免切换后旧回调仍对新工作区发起检查
+    clearTimeout(webStatusRefreshTimer);
+    webStatusRefreshTimer = 0;
+    webStatusRefreshAt = 0;
+});
+
+// 后端广播 OpenCode 服务启停变化（本机操作或其它客户端启动/停止）：刷新当前工作区状态。
+// 采用节流 + 尾随补发：窗口内连续变化（如先 stop 后快速 start）不会丢掉最后一次状态刷新。
+let webStatusRefreshAt = 0;
+let webStatusRefreshTimer = 0;
+function scheduleWebStatusRefresh(ev) {
+    const wid = ev && ev.detail && ev.detail.workspaceId;
+    if (wid && wid !== (store.activeWorkspaceId || 'local')) return;
+    const run = () => {
+        webStatusRefreshTimer = 0;
+        if (wid && wid !== (store.activeWorkspaceId || 'local')) return;
+        webStatusRefreshAt = Date.now();
+        checkWebStatus().catch(() => {});
+    };
+    const wait = webStatusRefreshAt + 300 - Date.now();
+    if (wait <= 0) { run(); return; }
+    if (webStatusRefreshTimer) return;
+    webStatusRefreshTimer = setTimeout(run, wait);
+}
+window.addEventListener('oc-web-status-changed', scheduleWebStatusRefresh);
+
+// 本机或远端 OpenCode 更新状态变化（下载/准备/就绪/失败）：
+// 仅在更新横幅已渲染（服务面板打开）时刷新，接收端据此启动/停止下载进度轮询
+window.addEventListener('oc-update-status-changed', (ev) => {
+    // 事件携带工作区标识时只在仍处于该工作区时刷新，避免切换瞬间旧事件刷新新工作区
+    const wid = ev && ev.detail && ev.detail.workspaceId;
+    if (wid && wid !== (store.activeWorkspaceId || 'local')) return;
+    if (!document.getElementById('ocUpdateBanner')) return;
+    refreshUpdateStatus();
+});
+
+// 定时任务面板跨端/多客户端同步：窗口重新聚焦或标签页切回可见时刷新当前会话的自动化列表
+let scheduleFocusRefreshAt = 0;
+function refreshScheduleOnFocus() {
+    const now = Date.now();
+    if (now - scheduleFocusRefreshAt < 1500) return;
+    scheduleFocusRefreshAt = now;
+    if (!store.webRunning) return;
+    try { refreshSchedulePanel(); } catch (_) { /* 忽略 */ }
+}
+window.addEventListener('focus', refreshScheduleOnFocus);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshScheduleOnFocus();
 });
 
 async function resolveServiceDefaultDir() {
@@ -584,8 +667,12 @@ export async function startWeb() {
     const port = parseInt((config.servicePort || '').trim(), 10) || 49374;
     const hostname = config.serviceHost || '127.0.0.1';
     const password = (config.servicePassword || '').trim();
+    // 远端工作区：不把本机网络/代理配置传给远端，传空配置让远端沿用其本机已有 OpenCode 服务配置
+    const remote = isRemoteWorkspaceActive();
     try {
-        const result = await api.StartOpenCodeWeb(port, hostname, password, getNetworkConfig());
+        const result = remote
+            ? await api.StartOpenCodeWeb(0, '', '', {})
+            : await api.StartOpenCodeWeb(port, hostname, password, getNetworkConfig());
         if (result.running) {
             store.webRunning = true;
             store.webURL = result.url || `http://${hostname}:${port}`;
@@ -599,6 +686,7 @@ export async function startWeb() {
             }
             loadServiceStatus();
             loadAgentModelSelectors(currentDir());
+            refreshSchedulePanel();
             showToast('OpenCode Web 已启动', 'success');
         } else if (result.error) {
             showToast('启动失败: ' + result.error, 'error');
@@ -611,72 +699,85 @@ export async function startWeb() {
 }
 
 /** 停止 OpenCode Web 服务 */
+/** 停止 OpenCode 后清理所有会话相关的客户端状态（会话列表、会话区、属性面板、缓存）。
+ *  本机点击停止与收到其它客户端触发的停止通知都走这里，保证两端界面一致。 */
+export function resetClientStateAfterStop() {
+    store.webRunning = false;
+    store.webURL = '';
+    store.currentSessionId = '';
+    store.sessions = [];
+    store.sessionMap = {};
+    store.sessionStatuses = {};
+    store.sessionStatusMeta = {};
+    store.sessionErrors = {};
+    store.sessionRunAlert = {};
+    store.messageCache = {};
+    store.expandedParts = {};
+    store.markdownCache = {};
+    store.subtaskSummaries = [];
+    store.detailMessageCache = {};
+    store.detailLoading = {};
+    store.detailExpandedParts = {};
+    // 清理多会话 Tab
+    if (store.openTabs) {
+        store.openTabs = [];
+        store.activeTabId = '';
+        store.tabCacheVersion = {};
+        store.tabRenderedVersion = {};
+        store.tabScrollPositions = {};
+        store.tabStickBottom = {};
+        store.tabExpandedParts = {};
+        var tabsList = document.getElementById('ocTabsList');
+        if (tabsList) tabsList.innerHTML = '';
+        // 显式移除池中所有 tab 容器与占位提示，避免 clearClientUI 写 pool 时误伤
+        var poolEl = document.getElementById('ocMessagesPool');
+        if (poolEl) poolEl.innerHTML = '';
+    }
+    store.serverStatus = normalizeServerStatus(null);
+    store.mcpStatus = null;
+    // 插件区块也要随之隐藏：此前漏清 pluginStatus，导致停止服务后 MCP 隐藏而插件仍显示
+    store.pluginStatus = null;
+    store.pluginBuiltin = null;
+    refreshTodoPanel();
+    // 清理 Agent/Model 选择器：清空列表与选中值，并重置加载守卫，
+    // 使下次启动时 loadAgentModelSelectors 重新获取列表。
+    // 注意：不清空下拉框的 <option>——ocVariantSelect 的选项是 index.html
+    // 静态定义的（Minimal/Low/...），清空后无法恢复；只重置选中值即可。
+    store.agentList = [];
+    store.modelList = [];
+    serviceDefaultDir = '';
+    store.selectedAgent = '';
+    store.selectedModel = '';
+    store.selectedVariant = '';
+    store.agentModelSelectorsLoaded = false;
+    store.agentModelSyncedSession = '';
+    // 各会话的手动选择标记随服务停止一并清空：会话列表/选择器都已被重置，
+    // 标记若残留会在下次连接后把旧值恢复到选择器里（旧服务的数据不应跨实例继承）。
+    store.manualSelectionBySession = {};
+    ['ocAgentSelect', 'ocModelSelect', 'ocVariantSelect'].forEach(function(id) {
+        var sel = document.getElementById(id);
+        if (sel) sel.value = '';
+    });
+    clearInterval(store.refreshTimer);
+    clearTimeout(store.sessionRefreshTimer);
+    clearClientUI();
+    try { renderTabsBar(); } catch (_) {}
+    // 复位右侧属性面板（目录栏、子任务/待办/定时任务、发送按钮等）
+    try { resetSessionViewState(); } catch (_) {}
+    refreshSchedulePanel();
+    var treeEl = document.getElementById('ocTree');
+    if (treeEl) treeEl.innerHTML = '<div class="empty-state empty-state--sm">启动服务后加载项目树</div>';
+    // 统一刷新启停按钮、输入区与工具栏的启用/禁用状态（远端停止通知与本地停止行为一致）
+    updateWebUI();
+}
+
 export async function stopWeb() {
     try {
         await api.StopOpenCodeWeb();
         await api.StopOpenCodeEvents();
         // 后端 SSE 已停止：复位标记，使下次启动时 startEventStream() 能重新建立连接
         startEventStream.backendStarted = false;
-        store.webRunning = false;
-        store.webURL = '';
-        store.currentSessionId = '';
-        store.sessions = [];
-        store.sessionStatuses = {};
-        store.sessionStatusMeta = {};
-        store.sessionErrors = {};
-        store.messageCache = {};
-        store.expandedParts = {};
-        store.markdownCache = {};
-        store.subtaskSummaries = [];
-        store.detailMessageCache = {};
-        store.detailLoading = {};
-        store.detailExpandedParts = {};
-        // 清理多会话 Tab
-        if (store.openTabs) {
-            store.openTabs = [];
-            store.activeTabId = '';
-            store.tabCacheVersion = {};
-            store.tabRenderedVersion = {};
-            store.tabScrollPositions = {};
-            store.tabStickBottom = {};
-            store.tabExpandedParts = {};
-            var tabsList = document.getElementById('ocTabsList');
-            if (tabsList) tabsList.innerHTML = '';
-            // 显式移除池中所有 tab 容器与占位提示，避免 clearClientUI 写 pool 时误伤
-            var poolEl = document.getElementById('ocMessagesPool');
-            if (poolEl) poolEl.innerHTML = '';
-        }
-        store.serverStatus = normalizeServerStatus(null);
-        store.mcpStatus = null;
-        // 插件区块也要随之隐藏：此前漏清 pluginStatus，导致停止服务后 MCP 隐藏而插件仍显示
-        store.pluginStatus = null;
-        store.pluginBuiltin = null;
-        refreshTodoPanel();
-        // 清理 Agent/Model 选择器：清空列表与选中值，并重置加载守卫，
-        // 使下次启动时 loadAgentModelSelectors 重新获取列表。
-        // 注意：不清空下拉框的 <option>——ocVariantSelect 的选项是 index.html
-        // 静态定义的（Minimal/Low/...），清空后无法恢复；只重置选中值即可。
-        store.agentList = [];
-        store.modelList = [];
-        serviceDefaultDir = '';
-        store.selectedAgent = '';
-        store.selectedModel = '';
-        store.selectedVariant = '';
-        store.agentModelSelectorsLoaded = false;
-        store.agentModelSyncedSession = '';
-        // 各会话的手动选择标记随服务停止一并清空：会话列表/选择器都已被重置，
-        // 标记若残留会在下次连接后把旧值恢复到选择器里（旧服务的数据不应跨实例继承）。
-        store.manualSelectionBySession = {};
-        ['ocAgentSelect', 'ocModelSelect', 'ocVariantSelect'].forEach(function(id) {
-            var sel = document.getElementById(id);
-            if (sel) sel.value = '';
-        });
-        clearInterval(store.refreshTimer);
-        clearTimeout(store.sessionRefreshTimer);
-        updateWebUI();
-        clearClientUI();
-        refreshSchedulePanel();
-        document.getElementById('ocTree').innerHTML = '<div class="empty-state empty-state--sm">启动服务后加载项目树</div>';
+        resetClientStateAfterStop();
         showToast('已停止', 'info');
     } catch (e) {
         showApiError('停止失败: ', e);
@@ -723,7 +824,8 @@ export async function launchTerminal() {
 
 /** 清空客户端界面状态 */
 export function clearClientUI() {
-    document.getElementById('ocTree').innerHTML = '<div class="empty-state empty-state--sm">启动服务后加载项目树</div>';
+    var treeEl = document.getElementById('ocTree');
+    if (treeEl) treeEl.innerHTML = '<div class="empty-state empty-state--sm">启动服务后加载项目树</div>';
     // 停止服务：复位移动端标题（桌面端标题只显示在 Tab 上）
     var mobileTitle = document.getElementById('ocMobileChatTitle');
     if (mobileTitle) {
@@ -743,9 +845,11 @@ export function clearClientUI() {
         // 清掉内容指纹：否则下次刷新若指纹相同会跳过渲染，面板会一直空白
         delete subtaskBox.dataset.fp;
     }
-    document.getElementById('ocTodos').innerHTML = '<div class="empty-state empty-state--sm">当前会话暂无待办</div>';
+    var todosEl = document.getElementById('ocTodos');
+    if (todosEl) todosEl.innerHTML = '<div class="empty-state empty-state--sm">当前会话暂无待办</div>';
     renderServiceStatus();
-    document.getElementById('ocPrompt').value = '';
+    var promptEl = document.getElementById('ocPrompt');
+    if (promptEl) promptEl.value = '';
     updateModelInfo(null);
 }
 
@@ -974,7 +1078,9 @@ async function startUpdateDownload(version) {
     updateSpeedText = '';
     updateLastSample = { bytes: 0, ts: 0 };
     try {
-        var st = await api.StartOpenCodeUpdate(version, getNetworkConfig());
+        // 远端工作区：下载代理使用远端本机配置语境，不把本机代理配置传给远端
+        var remote = isRemoteWorkspaceActive();
+        var st = await api.StartOpenCodeUpdate(version, remote ? {} : getNetworkConfig());
         applyUpdateStatusToBanner(st);
         if (st.phase === 'downloading' || st.phase === 'preparing') startUpdatePolling();
     } catch (e) {
@@ -1065,6 +1171,8 @@ async function applyUpdate(version) {
     var port = parseInt((cfg.servicePort || '').trim(), 10) || 49374;
     var hostname = cfg.serviceHost || '127.0.0.1';
     var password = (cfg.servicePassword || '').trim();
+    // 远端工作区：重启参数交由远端后端使用其本机已有配置，避免把本机配置写入远端
+    var remote = isRemoteWorkspaceActive();
 
     stopUpdatePolling();
     var m = showUpdateApplyModal();
@@ -1091,7 +1199,12 @@ async function applyUpdate(version) {
     var succeeded = false;
     var updated = null;
     try {
-        updated = await api.ApplyOpenCodeUpdate(hostname, port, password, cfg);
+        updated = await api.ApplyOpenCodeUpdate(
+            remote ? '' : hostname,
+            remote ? 0 : port,
+            remote ? '' : password,
+            remote ? {} : cfg
+        );
         if (tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
         if (updated.phase === 'done') {
             m.markAllDone();
