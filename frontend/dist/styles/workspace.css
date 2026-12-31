@@ -24,25 +24,67 @@
     text-align: left;
     cursor: pointer;
     position: relative;
+    /* 状态点描边色跟随所在容器背景 */
+    --ws-tile-ring: var(--bg-sidebar);
     /* 与 .nav-item 相同的过渡，折叠/展开时文字、间距与头像平滑联动 */
     transition: all var(--transition, 0.18s ease);
 }
 .ws-switch-btn:hover { background: var(--bg-sidebar-hover); }
-.ws-avatar {
-    width: 26px;
-    height: 26px;
+/* 工作区图标块（方案 C：扁平线性图标 + 按工作区分配的柔和色相） */
+:root {
+    --ws-tile-blue-bg: rgba(0, 102, 204, 0.11);
+    --ws-tile-blue-fg: #0066cc;
+    --ws-tile-violet-bg: rgba(91, 91, 214, 0.12);
+    --ws-tile-violet-fg: #5b5bd6;
+    --ws-tile-teal-bg: rgba(13, 148, 136, 0.12);
+    --ws-tile-teal-fg: #0f8a7e;
+    --ws-tile-amber-bg: rgba(180, 83, 9, 0.11);
+    --ws-tile-amber-fg: #b45309;
+}
+[data-theme="dark"] {
+    --ws-tile-blue-bg: rgba(41, 151, 255, 0.16);
+    --ws-tile-blue-fg: #6db4ff;
+    --ws-tile-violet-bg: rgba(158, 146, 255, 0.16);
+    --ws-tile-violet-fg: #b2a8ff;
+    --ws-tile-teal-bg: rgba(72, 200, 180, 0.16);
+    --ws-tile-teal-fg: #6ee0cc;
+    --ws-tile-amber-bg: rgba(255, 184, 77, 0.16);
+    --ws-tile-amber-fg: #ffc06b;
+}
+.ws-tone-blue   { --ws-tile-bg: var(--ws-tile-blue-bg);   --ws-tile-fg: var(--ws-tile-blue-fg); }
+.ws-tone-violet { --ws-tile-bg: var(--ws-tile-violet-bg); --ws-tile-fg: var(--ws-tile-violet-fg); }
+.ws-tone-teal   { --ws-tile-bg: var(--ws-tile-teal-bg);   --ws-tile-fg: var(--ws-tile-teal-fg); }
+.ws-tone-amber  { --ws-tile-bg: var(--ws-tile-amber-bg);  --ws-tile-fg: var(--ws-tile-amber-fg); }
+.ws-avatar,
+.ws-option-avatar,
+.ws-node-avatar {
+    position: relative;
+    width: 30px;
+    height: 30px;
     flex-shrink: 0;
-    border-radius: 7px;
-    display: flex;
+    border-radius: 9px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-weight: 600;
-    font-size: 12px;
-    background: var(--accent-glow, rgba(0, 102, 204, 0.15));
-    color: var(--accent);
+    background: var(--ws-tile-bg, var(--ws-tile-blue-bg));
+    color: var(--ws-tile-fg, var(--ws-tile-blue-fg));
     transition: all var(--transition, 0.18s ease);
 }
-.ws-avatar.remote { background: var(--warning-bg, rgba(255, 149, 0, 0.12)); color: var(--warning, #b45309); }
+.ws-avatar svg,
+.ws-option-avatar svg,
+.ws-node-avatar svg { width: 18px; height: 18px; display: block; }
+.ws-avatar .ws-tile-dot,
+.ws-option-avatar .ws-tile-dot,
+.ws-node-avatar .ws-tile-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--ws-tile-ring, var(--bg-sidebar));
+    box-sizing: content-box;
+    display: inline-block;
+}
 /* 与 .nav-label 同款淡出 + 收窄过渡（不用 display:none 硬切） */
 .ws-switch-text {
     flex: 1;
@@ -74,24 +116,10 @@
 .ws-dot.pending { background: var(--warning, #ff9f0a); }
 .ws-dot.offline { background: var(--danger, #ff3b30); }
 
-/* 折叠态：与 .sidebar.collapsed .nav-item 一致，只显示头像 + 状态点 */
-.ws-fold-dot {
-    display: inline-block;
-    position: absolute;
-    right: 4px;
-    bottom: 4px;
-    width: 9px;
-    height: 9px;
-    border: 2px solid var(--bg-sidebar);
-    box-sizing: content-box;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.16s ease;
-}
+/* 折叠态：与 .sidebar.collapsed .nav-item 一致，只显示图标块（状态点常驻在图标块右下角） */
 .sidebar.collapsed .ws-switch-text { opacity: 0; max-width: 0; }
 .sidebar.collapsed .ws-switch-chevron { opacity: 0; width: 0; }
 .sidebar.collapsed .ws-switch-btn { justify-content: center; padding: 8px 6px; gap: 0; }
-.sidebar.collapsed .ws-fold-dot { opacity: 1; }
 
 /* 工作区下拉菜单（挂在 body，position: fixed，风格对齐现有弹出菜单） */
 .ws-menu {
@@ -121,15 +149,9 @@
     color: var(--text-primary);
     text-align: left;
     cursor: pointer;
+    --ws-tile-ring: var(--bg-card);
 }
 .ws-option:hover { background: var(--bg-card-hover); }
-.ws-option-avatar {
-    width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 12px; font-weight: 600;
-    background: var(--bg-primary); color: var(--text-secondary); border: 1px solid var(--border);
-}
-.ws-option.remote .ws-option-avatar { background: var(--accent-glow, rgba(0,102,204,.15)); color: var(--accent); border-color: transparent; }
 .ws-option-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ws-option-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-badge {
@@ -147,7 +169,7 @@
 }
 .ws-menu-manage:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .ws-menu-manage-icon {
-    width: 26px; height: 26px; flex-shrink: 0;
+    width: 30px; height: 30px; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
     color: var(--text-secondary);
 }
@@ -168,15 +190,9 @@
     display: flex; align-items: center; gap: 10px;
     padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
     margin-bottom: 8px; background: var(--bg-card);
+    --ws-tile-ring: var(--bg-card);
 }
 .ws-node-row:last-child { margin-bottom: 0; }
-.ws-node-avatar {
-    width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 12px; font-weight: 600;
-    background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border);
-}
-.ws-node-avatar.remote { background: var(--accent-glow, rgba(0,102,204,.15)); color: var(--accent); border-color: transparent; }
 .ws-node-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ws-node-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-node-addr { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

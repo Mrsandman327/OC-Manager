@@ -66,6 +66,31 @@ function activeWorkspace() {
     return findWorkspace(store.activeWorkspaceId || 'local') || localPlaceholder();
 }
 
+/* 工作区图标（方案 C：线性图标 + 按工作区分配的柔和色相） */
+const WORKSPACE_ICONS = {
+    local: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="13" rx="3"/><path d="M8 21h8M12 17.5V21"/></svg>',
+    remote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5"/><path d="M12 3.5C9.6 5.8 8.4 8.6 8.4 12s1.2 6.2 3.6 8.5"/></svg>',
+};
+const WORKSPACE_TONES = ['violet', 'teal', 'amber'];
+
+/** 根据工作区生成稳定的色相：本机固定蓝色，远端按 ID 哈希到紫/青/琥珀 */
+function workspaceTone(ws) {
+    if (!ws || ws.type === 'local' || ws.id === 'local') return 'blue';
+    const key = String(ws.id || ws.name || '');
+    let hash = 0;
+    for (let i = 0; i < key.length; i++) {
+        hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+    }
+    return WORKSPACE_TONES[hash % WORKSPACE_TONES.length];
+}
+
+/** 生成工作区图标块 HTML（图标 + 右下角常驻状态点） */
+function workspaceTileHtml(ws, baseClass) {
+    const tone = workspaceTone(ws);
+    const icon = (ws && ws.type === 'remote') ? WORKSPACE_ICONS.remote : WORKSPACE_ICONS.local;
+    return `<span class="${baseClass} ws-tone-${tone}">${icon}<i class="ws-dot ws-tile-dot ${statusClass(ws && ws.status)}"></i></span>`;
+}
+
 /** 状态对应的圆点样式类 */
 function statusClass(status) {
     if (status === 'online') return 'online';
@@ -94,8 +119,10 @@ function renderSwitcher() {
     const ws = activeWorkspace();
     const avatar = document.getElementById('wsSwitchAvatar');
     if (avatar) {
-        avatar.textContent = (ws.name || '本').slice(0, 1);
-        avatar.classList.toggle('remote', ws.type === 'remote');
+        const tone = workspaceTone(ws);
+        avatar.className = 'ws-avatar ws-tone-' + tone;
+        const icon = ws.type === 'remote' ? WORKSPACE_ICONS.remote : WORKSPACE_ICONS.local;
+        avatar.innerHTML = icon + `<i class="ws-dot ws-tile-dot ${statusClass(ws.status)}"></i>`;
     }
     const nameEl = document.getElementById('wsSwitchName');
     if (nameEl) nameEl.textContent = ws.name || '本机工作区';
@@ -103,8 +130,6 @@ function renderSwitcher() {
     if (statusEl) statusEl.textContent = statusText(ws);
     const dot = document.getElementById('wsSwitchDot');
     if (dot) dot.className = 'ws-dot ' + statusClass(ws.status);
-    const foldDot = document.getElementById('wsSwitchFoldDot');
-    if (foldDot) foldDot.className = 'ws-dot ws-fold-dot ' + statusClass(ws.status);
     const btn = document.getElementById('wsSwitchBtn');
     if (btn) {
         const typeLabel = ws.type === 'remote' ? '远端' : '本机';
@@ -131,7 +156,7 @@ function renderWsMenu() {
         const isActive = ws.id === (store.activeWorkspaceId || 'local');
         const badge = ws.type === 'remote' ? '<span class="ws-badge">远端</span>' : '<span class="ws-badge">本地</span>';
         return `<button class="ws-option${ws.type === 'remote' ? ' remote' : ''}" type="button" data-ws-id="${esc(ws.id)}">
-            <span class="ws-option-avatar">${esc((ws.name || '本').slice(0, 1))}</span>
+            ${workspaceTileHtml(ws, 'ws-option-avatar')}
             <span class="ws-option-meta">
                 <span class="ws-option-name">${esc(ws.name)} ${badge}</span>
                 <span class="ws-option-sub"><i class="ws-dot ${statusClass(ws.status)}"></i>${esc(statusText(ws))}</span>
@@ -205,7 +230,7 @@ function renderManageList() {
                </span>`;
         const addr = isLocal ? '本地进程' : (ws.url || '');
         return `<div class="ws-node-row">
-            <span class="ws-node-avatar${isLocal ? '' : ' remote'}">${esc((ws.name || '本').slice(0, 1))}</span>
+            ${workspaceTileHtml(ws, 'ws-node-avatar')}
             <span class="ws-node-info">
                 <span class="ws-node-name">${esc(ws.name)}${isLocal ? ' <span class="ws-chip">本地</span>' : ''}</span>
                 <span class="ws-node-addr">${esc(addr)}${isLocal ? '' : ' · ' + esc(statusText(ws))}</span>
@@ -689,8 +714,7 @@ function ensureDom() {
             sidebar.insertBefore(host, sidebar.firstChild);
         }
         host.innerHTML = `<button class="ws-switch-btn" id="wsSwitchBtn" type="button" title="切换工作区">
-            <span class="ws-avatar" id="wsSwitchAvatar">本</span>
-            <i class="ws-dot ws-fold-dot" id="wsSwitchFoldDot"></i>
+            <span class="ws-avatar" id="wsSwitchAvatar"></span>
             <span class="ws-switch-text">
                 <span class="ws-switch-name" id="wsSwitchName">本机工作区</span>
                 <span class="ws-switch-status"><i class="ws-dot" id="wsSwitchDot"></i><span id="wsSwitchStatusText">本地</span></span>
