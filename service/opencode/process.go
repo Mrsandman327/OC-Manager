@@ -219,11 +219,21 @@ func ensureServiceConfig(hostname string, port int, password string) error {
 // 说明：本程序不再自动连接"已经运行的服务"——必须由本程序自己启动（见步骤 2 拦截）。
 func StartOpenCodeWeb(port int, hostname string, password string, proxy model.ProxyConfig) model.WebResult {
 	// useLocalConfig：调用方未提供启动配置（hostname 为空且 port<=0）时，
-	// 沿用本机 OpenCode 已有的 service.json 配置，并保留原有代理/用户环境变量。
+	// 优先读取本机保存的完整网络配置（network-config.json：host/port/password/代理/userEnv）；
+	// 不存在时回退到 OpenCode 的 service.json（仅 host/port/password）并保留原环境/代理。
 	// 远端工作区从其他 OC Manager 转发启动请求时走此路径，避免把调用方本机配置写入当前节点。
 	useLocalConfig := hostname == "" && port <= 0
+	useStoredConfig := false
 	if useLocalConfig {
-		if cfg := readServiceConfig(); cfg != nil {
+		if cfg, ok := LoadServiceNetworkConfig(); ok {
+			useStoredConfig = true
+			hostname = cfg.ServiceHost
+			if p, err := strconv.Atoi(cfg.ServicePort); err == nil && p > 0 {
+				port = p
+			}
+			password = cfg.ServicePassword
+			proxy = cfg.ProxyConfig()
+		} else if cfg := readServiceConfig(); cfg != nil {
 			if cfg.Hostname != "" {
 				hostname = cfg.Hostname
 			}
@@ -243,8 +253,8 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	}
 	// 记录自定义环境变量：后续 runOpencodeService("start") 等命令会把它们注入
 	// 服务进程环境（与便携 XDG 同一位置），插件和 MCP 子进程都能读到。
-	// 使用本机已有配置时保留原环境/代理，不应用调用方传入的空配置。
-	if !useLocalConfig {
+	// 使用完整网络配置时应用其中的 userEnv/代理；仅回退到旧配置时保留原有环境与代理。
+	if !useLocalConfig || useStoredConfig {
 		setUserServiceEnv(proxy.UserEnv)
 	}
 
@@ -285,8 +295,9 @@ func StartOpenCodeWeb(port int, hostname string, password string, proxy model.Pr
 	if err := ensureServiceConfig(hostname, port, password); err != nil {
 		return model.WebResult{Error: err.Error()}
 	}
-	// 代理设置（best effort）：写入服务进程环境变量；使用本机已有配置时保留原代理设置
-	if !useLocalConfig {
+	// 代理设置（best effort）：写入服务进程环境变量；使用完整网络配置时应用其代理，
+	// 仅回退到旧 service.json 时保留原代理设置
+	if !useLocalConfig || useStoredConfig {
 		applyProxyToService(proxy)
 	}
 

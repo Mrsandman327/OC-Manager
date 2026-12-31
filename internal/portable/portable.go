@@ -91,6 +91,22 @@ func OpenCodeConfigDir() string {
 	return filepath.Join(dir, "opencode")
 }
 
+// ConfigDir 返回 OC Manager 自身配置文件目录：
+// 便携模式使用便携 data 目录下的 state（与既有 workspaces.json 等配置同一目录），
+// 否则使用用户配置目录下的 oc-manager（失败再回退用户缓存目录/临时目录）。
+func ConfigDir() string {
+	if state := StateHome(); state != "" {
+		return state
+	}
+	if cfg, err := os.UserConfigDir(); err == nil && cfg != "" {
+		return filepath.Join(cfg, "oc-manager")
+	}
+	if cache, err := os.UserCacheDir(); err == nil && cache != "" {
+		return filepath.Join(cache, "oc-manager")
+	}
+	return filepath.Join(os.TempDir(), "oc-manager")
+}
+
 // StateHome 返回便携状态目录 <root>/state（对齐 XDG_STATE_HOME）。
 func StateHome() string { return subdir("state") }
 

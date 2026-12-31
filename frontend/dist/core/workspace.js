@@ -14,6 +14,7 @@ import { showToast, isDesktopRuntime, bindOverlayClose } from './utils.js';
 import { clearClientUI } from '../pages/chat/service.js';
 import { renderTabsBar } from '../pages/chat/tabs.js';
 import { resetSessionViewState } from '../pages/chat/session.js';
+import { loadActiveNetworkConfig } from '../pages/chat/config.js';
 import { startEventStream } from '../pages/chat/events.js';
 import { disposeTerminals } from '../pages/filebrowser/terminal.js';
 
@@ -1033,5 +1034,12 @@ export async function initWorkspaceUI() {
         }
     } catch (e) {
         console.warn('[workspace] 加载工作区列表失败:', e);
+    }
+    // 本机工作区等待网络配置加载完成（首次会把旧 localStorage 迁移到后端），确保后续启动/状态检查读到一致配置；
+    // 远端工作区不阻塞首屏：远端请求最长可达 120 秒，启动/更新已由远端后端读自身配置，设置页打开时会强制加载
+    if ((store.activeWorkspaceId || 'local') === 'local') {
+        try { await loadActiveNetworkConfig(); } catch (_) { /* 加载失败时保持本机回退，设置页会提示 */ }
+    } else {
+        loadActiveNetworkConfig().catch(() => {});
     }
 }

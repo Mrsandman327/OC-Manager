@@ -57,8 +57,11 @@ export async function checkWebStatus() {
         );
         if ((store.workspaceEpoch || 0) !== epoch) return;
         store.webRunning = status.running;
-        store.webURL = status.url || '';
-        store.serverStatus = normalizeServerStatus(status);
+        // 统一用规范化后的地址回写 store.webURL，保证与 serverStatus.url 一致；
+        // 远端工作区 normalizeServerStatus 不拿本机配置兜底，且后端未返回 URL 时保留已有远端地址
+        const normalizedStatus = normalizeServerStatus(status);
+        store.webURL = normalizedStatus.url || '';
+        store.serverStatus = normalizedStatus;
         updateWebUI();
         if (store.webRunning && status.health === '需口令') {
             // 服务在线但鉴权失败：明确提示，否则表现为「在线却什么都加载不出来」
@@ -126,11 +129,13 @@ export async function loadServiceStatus() {
             remote ? 0 : resolveServicePort()
         ).catch(() => null);
         if ((store.workspaceEpoch || 0) !== epoch) return;
+        const normalizedWeb = normalizeServerStatus(web);
         if (web) {
             store.webRunning = !!web.running;
-            store.webURL = web.url || '';
+            // 规范化后的地址（远端未返回 URL 时保留已有远端地址），避免与 serverStatus.url 不一致
+            store.webURL = normalizedWeb.url || '';
         }
-        store.serverStatus = normalizeServerStatus(web);
+        store.serverStatus = normalizedWeb;
         // MCP/插件：需要 location[directory]，且服务端为**异步就绪**（MCP 要 spawn 子进程连接），
         // 首次查询常常为空 —— 故先查一次，再安排有限次延迟重试。
         const effectiveDir = store.webRunning ? dir : '';
@@ -352,8 +357,9 @@ function extractPluginList(res) {
 
 /** 将服务器状态对象标准化为统一格式 */
 export function normalizeServerStatus(status) {
-    const config = getNetworkConfig();
-    const fallbackURL = `http://${config.serviceHost || '127.0.0.1'}:${config.servicePort || '49374'}`;
+    // 远端工作区的服务地址只来自远端后端返回/已有 store.webURL，不用本机配置拼兜底地址
+    const config = isRemoteWorkspaceActive() ? null : getNetworkConfig();
+    const fallbackURL = config ? `http://${config.serviceHost || '127.0.0.1'}:${config.servicePort || '49374'}` : '';
     if (!status) {
         return { url: store.webURL || fallbackURL, health: store.webRunning ? '未知' : '离线', version: '' };
     }
@@ -663,19 +669,19 @@ export function renderServiceStatus() {
 
 /** 启动 OpenCode Web 服务 */
 export async function startWeb() {
-    const config = getNetworkConfig();
-    const port = parseInt((config.servicePort || '').trim(), 10) || 49374;
-    const hostname = config.serviceHost || '127.0.0.1';
-    const password = (config.servicePassword || '').trim();
-    // 远端工作区：不把本机网络/代理配置传给远端，传空配置让远端沿用其本机已有 OpenCode 服务配置
-    const remote = isRemoteWorkspaceActive();
+    // 兜底地址仅本机工作区使用；远端工作区只使用后端返回的 URL，避免把本机默认值误当远端配置
+    const localConfig = isRemoteWorkspaceActive() ? null : getNetworkConfig();
+    const fallbackURL = localConfig
+        ? `http://${localConfig.serviceHost || '127.0.0.1'}:${localConfig.servicePort || '49374'}`
+        : '';
+    // 启动参数统一由当前节点后端读取其保存的完整网络配置（本机/远端各自读取自身 network-config.json），
+    // 前端只发启动命令，不再把本机参数跨端传递。
     try {
-        const result = remote
-            ? await api.StartOpenCodeWeb(0, '', '', {})
-            : await api.StartOpenCodeWeb(port, hostname, password, getNetworkConfig());
+        const result = await api.StartOpenCodeWeb(0, '', '', {});
         if (result.running) {
             store.webRunning = true;
-            store.webURL = result.url || `http://${hostname}:${port}`;
+            // 远端工作区后端未返回 URL 时保留已有地址，避免清空远端服务地址
+            store.webURL = result.url || (isRemoteWorkspaceActive() ? (store.webURL || '') : fallbackURL);
             store.serverStatus = normalizeServerStatus(result);
             updateWebUI();
             startEventStream();
@@ -1078,9 +1084,8 @@ async function startUpdateDownload(version) {
     updateSpeedText = '';
     updateLastSample = { bytes: 0, ts: 0 };
     try {
-        // 远端工作区：下载代理使用远端本机配置语境，不把本机代理配置传给远端
-        var remote = isRemoteWorkspaceActive();
-        var st = await api.StartOpenCodeUpdate(version, remote ? {} : getNetworkConfig());
+        // 更新下载代理由当前节点后端从其保存的完整网络配置读取（传空代理）
+        var st = await api.StartOpenCodeUpdate(version, {});
         applyUpdateStatusToBanner(st);
         if (st.phase === 'downloading' || st.phase === 'preparing') startUpdatePolling();
     } catch (e) {
@@ -1167,13 +1172,6 @@ function stopUpdatePolling() {
 
 /** 完成更新（短流程 ~10 秒）：模态内推进步骤；请求返回后进入结果视图。 */
 async function applyUpdate(version) {
-    var cfg = getNetworkConfig();
-    var port = parseInt((cfg.servicePort || '').trim(), 10) || 49374;
-    var hostname = cfg.serviceHost || '127.0.0.1';
-    var password = (cfg.servicePassword || '').trim();
-    // 远端工作区：重启参数交由远端后端使用其本机已有配置，避免把本机配置写入远端
-    var remote = isRemoteWorkspaceActive();
-
     stopUpdatePolling();
     var m = showUpdateApplyModal();
     var phases = [
@@ -1199,12 +1197,8 @@ async function applyUpdate(version) {
     var succeeded = false;
     var updated = null;
     try {
-        updated = await api.ApplyOpenCodeUpdate(
-            remote ? '' : hostname,
-            remote ? 0 : port,
-            remote ? '' : password,
-            remote ? {} : cfg
-        );
+        // 更新重启参数由当前节点后端从其保存的完整网络配置读取
+        updated = await api.ApplyOpenCodeUpdate('', 0, '', {});
         if (tickTimer) { clearTimeout(tickTimer); tickTimer = null; }
         if (updated.phase === 'done') {
             m.markAllDone();

@@ -56,7 +56,7 @@ func (a *App) getWorkspaceManager() *workspace.Manager {
 			OnEvent: func(workspaceID, eventName, data string) {
 				// 只转发 OpenCode 常规事件，避免把工作区事件再次转发造成反馈放大
 				switch eventName {
-				case "oc-event", "oc-event-error", "sse-lagged", "oc-web-status", "oc-update-status":
+				case "oc-event", "oc-event-error", "sse-lagged", "oc-web-status", "oc-update-status", "oc-network-config-changed":
 				default:
 					return
 				}

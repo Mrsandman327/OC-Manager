@@ -54,16 +54,7 @@ func NewStore(dir string) *Store {
 // defaultStoreDir 返回默认配置目录：
 // 便携模式使用便携 state 目录，否则使用用户配置目录（与隧道身份目录规则一致）。
 func defaultStoreDir() string {
-	if state := portable.StateHome(); state != "" {
-		return state
-	}
-	if cfg, err := os.UserConfigDir(); err == nil && cfg != "" {
-		return filepath.Join(cfg, "oc-manager")
-	}
-	if cache, err := os.UserCacheDir(); err == nil && cache != "" {
-		return filepath.Join(cache, "oc-manager")
-	}
-	return filepath.Join(os.TempDir(), "oc-manager")
+	return portable.ConfigDir()
 }
 
 // Load 读取远端节点配置；文件不存在视为空列表。

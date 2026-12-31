@@ -278,6 +278,9 @@ function handleWorkspaceEvent(raw) {
     } else if (name === 'oc-update-status') {
         // 远端节点的更新进度/就绪状态变化
         window.dispatchEvent(new CustomEvent('oc-update-status-changed', { detail: { workspaceId: payload.workspaceId } }));
+    } else if (name === 'oc-network-config-changed') {
+        // 远端节点的完整网络配置被修改（本机或其他客户端经 WorkspaceCall 保存）
+        window.dispatchEvent(new CustomEvent('oc-network-config-changed', { detail: { workspaceId: payload.workspaceId } }));
     }
 }
 
@@ -316,6 +319,11 @@ export function startEventStream(options) {
             rt.Events.On('oc-update-status', () => {
                 if ((store.activeWorkspaceId || 'local') !== 'local') return;
                 window.dispatchEvent(new Event('oc-update-status-changed'));
+            });
+            // 本机完整网络配置变化（可能是其他客户端通过工作区接口保存）
+            rt.Events.On('oc-network-config-changed', () => {
+                if ((store.activeWorkspaceId || 'local') !== 'local') return;
+                window.dispatchEvent(new CustomEvent('oc-network-config-changed', { detail: { workspaceId: 'local' } }));
             });
             // 远端工作区节点状态变化（在线/连接中/离线/未认证）
             rt.Events.On('oc-workspace-status', (ev) => {
@@ -365,6 +373,11 @@ export function startEventStream(options) {
         es.addEventListener('oc-update-status', () => {
             if ((store.activeWorkspaceId || 'local') !== 'local') return;
             window.dispatchEvent(new Event('oc-update-status-changed'));
+        });
+        // 本机完整网络配置变化（可能是其他客户端通过工作区接口保存）
+        es.addEventListener('oc-network-config-changed', () => {
+            if ((store.activeWorkspaceId || 'local') !== 'local') return;
+            window.dispatchEvent(new CustomEvent('oc-network-config-changed', { detail: { workspaceId: 'local' } }));
         });
         // 远端工作区节点状态变化（在线/连接中/离线/未认证）
         es.addEventListener('oc-workspace-status', (event) => {

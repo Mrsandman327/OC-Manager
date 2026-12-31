@@ -12,7 +12,7 @@ import { buttonHtml } from '../../components/button/button.js';
 import { store } from '../../core/state.js';
 import {
     loadFrontendWebConfigToInputs, checkFrontendWebStatus, toggleFrontendWeb, loadProxyConfigToInputs,
-    checkRemoteAccessStatus, toggleRemoteAccess, resetRemoteAccess, getNetworkConfig,
+    checkRemoteAccessStatus, toggleRemoteAccess, resetRemoteAccess, getNetworkConfigForUpdateProxy,
     setFrontendAutoStartPrefs,
 } from '../../pages/chat/config.js';
 
@@ -45,7 +45,7 @@ function switchSection(name) {
     if (scroll) scroll.scrollTop = 0;
 
     if (name === 'network') {
-        loadProxyConfigToInputs();
+        loadProxyConfigToInputs().catch(() => {});
     } else if (name === 'web') {
         loadFrontendWebConfigToInputs().then(() => checkFrontendWebStatus()).then(() => {
             refreshWebOpen();
@@ -330,7 +330,7 @@ async function loadAppUpdateStatus() {
 async function checkAppUpdate() {
     setCheckAppUpdateBusy(true);
     try {
-        const res = (await api.CheckAppUpdate(getNetworkConfig())) || {};
+        const res = (await api.CheckAppUpdate(getNetworkConfigForUpdateProxy())) || {};
         if (res.error) {
             showToast(shortAppUpdateError(res.error), 'error');
             return;
@@ -360,7 +360,7 @@ async function startAppUpdateDownload(version) {
     appUpdateSpeedText = '';
     let st = null;
     try {
-        st = await api.StartAppUpdate(version, getNetworkConfig());
+        st = await api.StartAppUpdate(version, getNetworkConfigForUpdateProxy());
     } catch (_) {
         showToast('启动下载失败', 'error');
         return;

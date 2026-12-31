@@ -425,6 +425,14 @@ func (a *App) callFrontendMethod(method string, args []json.RawMessage) (interfa
 		}
 		a.SetServerPassword(password)
 		return true, nil
+	case "GetNetworkConfig":
+		return a.GetNetworkConfig(), nil
+	case "SaveNetworkConfig":
+		var cfg model.ServiceNetworkConfig
+		if err := decodeArgs(args, &cfg); err != nil {
+			return nil, err
+		}
+		return a.SaveNetworkConfig(cfg)
 	case "OpenCodeAPI":
 		var method, path, body string
 		if err := decodeArgs(args, &method, &path, &body); err != nil {

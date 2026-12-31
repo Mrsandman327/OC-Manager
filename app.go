@@ -634,6 +634,17 @@ func (a *App) SetServerPassword(password string) {
 	opencode.SetServerPassword(password)
 }
 
+// GetNetworkConfig 返回当前节点保存的完整 OpenCode 网络配置（host/端口/口令/代理/环境变量）。
+// 方法不加入本机豁免列表：远端工作区调用会经 WorkspaceCall 路由到远端节点后端。
+func (a *App) GetNetworkConfig() model.ServiceNetworkConfigState {
+	return opencode.GetServiceNetworkConfigState()
+}
+
+// SaveNetworkConfig 校验并保存完整 OpenCode 网络配置到当前节点的配置文件。
+func (a *App) SaveNetworkConfig(cfg model.ServiceNetworkConfig) (model.ServiceNetworkConfigState, error) {
+	return opencode.SaveServiceNetworkConfig(cfg)
+}
+
 // OpenCodeAPI 代理访问本机 opencode serve API。
 func (a *App) OpenCodeAPI(method, path, body string) model.APIResult {
 	return opencode.OpenCodeAPI(method, path, body)
@@ -1147,12 +1158,14 @@ func (a *App) GetAppVersion() string {
 
 // CheckAppUpdate 检查 OC Manager 客户端自身是否有新版本（GitHub Releases 公开仓库）。
 func (a *App) CheckAppUpdate(proxy model.ProxyConfig) model.AppVersionCheckResult {
-	return appupdate.CheckLatest(appVersion, proxy)
+	// 应用自身更新沿用应用内网络配置的代理；调用方未提供（远端缓存未加载时传空）则以当前节点保存的配置为准
+	return appupdate.CheckLatest(appVersion, opencode.ResolveProxyConfig(proxy))
 }
 
 // StartAppUpdate 在后台下载指定版本的 OC Manager 客户端更新包。
 func (a *App) StartAppUpdate(version string, proxy model.ProxyConfig) model.AppUpdateStatus {
-	return appupdate.StartUpdate(version, proxy)
+	// 同上：空代理回退到当前节点保存的网络配置，避免远端工作区下应用更新丢代理
+	return appupdate.StartUpdate(version, opencode.ResolveProxyConfig(proxy))
 }
 
 // GetAppUpdateStatus 返回客户端更新任务状态（已升级到目标版本时自动清理旧状态）。

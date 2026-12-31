@@ -232,6 +232,9 @@ func GetUpdateStatus() model.UpdateStatus {
 // StartUpdate 启动后台下载（不阻塞）；已有任务或已就绪时返回当前状态。
 func StartUpdate(version string, proxy model.ProxyConfig) model.UpdateStatus {
 	version = normalizeVersion(version)
+	// 调用方未提供代理配置（新版前端传空）时，回退到本机保存的完整网络配置中的代理设置，
+	// 保证远端工作区/本机都由各自节点后端使用自己的代理下载更新。
+	proxy = ResolveProxyConfig(proxy)
 	ensureUpdateLoaded()
 	updateManager.mu.Lock()
 	defer updateManager.mu.Unlock()

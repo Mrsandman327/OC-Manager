@@ -114,46 +114,150 @@ function writeStore(key, value, trimFields) {
     return next;
 }
 
-/** 从 localStorage 读取网络配置 */
-export function getNetworkConfig() {
-    const saved = readStore(NETWORK_CONFIG_KEY, NETWORK_CONFIG_DEFAULTS, [
-        'serviceHost', 'servicePort', 'servicePassword', 'proxyHost', 'proxyPort', 'noProxy',
-    ]);
-    // 迁移：老版本（v1）用 servicePort === '0' 表示「随机端口」。本版本已移除随机端口，
-    // 若不处理，界面会直接显示 0（'0' 是真值字符串，不会被 || 兜底）。这里统一按默认端口处理。
-    const rawPort = String(saved.servicePort === undefined || saved.servicePort === null ? '' : saved.servicePort).trim();
-    const migratedPort = rawPort === '0' ? '' : rawPort;
+/** 当前激活工作区网络配置缓存（按工作区维度：本机从本机后端读取，远端从远端后端读取） */
+let activeNetworkConfigCache = null;
+let activeNetworkConfigWorkspace = '';
+let activeNetworkConfigLoading = null;
+
+function activeWorkspaceId() {
+    return store.activeWorkspaceId || 'local';
+}
+
+function cloneNetworkConfig(cfg) {
     return {
-        serviceHost: saved.serviceHost,
-        servicePort: normalizePort(migratedPort, '49374'),
-        // servicePassword：OpenCode v2 服务强制 Basic 认证。启动服务时会用此口令
-        // 执行 `opencode service set password`。默认 12345678。
-        servicePassword: saved.servicePassword,
-        proxyEnabled: !!saved.proxyEnabled,
-        proxyHost: saved.proxyHost,
-        // proxyPort：readStore 已在缺失 / 空串时回退默认端口
-        proxyPort: saved.proxyPort,
-        // noProxy：追加到 NO_PROXY 的自定义排除项（逗号分隔）；
-        // 默认的 localhost,127.0.0.1 由后端始终保留。
-        noProxy: saved.noProxy,
-        // userEnv：自定义环境变量列表 [{key, value}]，启动服务时注入 OpenCode 进程环境；
-        // 规范化时过滤掉非对象项（兼容旧版本或手改 localStorage）。
-        userEnv: normalizeUserEnvList(saved.userEnv),
+        serviceHost: cfg.serviceHost,
+        servicePort: cfg.servicePort,
+        servicePassword: cfg.servicePassword,
+        proxyEnabled: !!cfg.proxyEnabled,
+        proxyHost: cfg.proxyHost,
+        proxyPort: cfg.proxyPort,
+        noProxy: cfg.noProxy || '',
+        userEnv: normalizeUserEnvList(cfg.userEnv),
     };
 }
 
-/** 保存网络配置到 localStorage */
-export function saveNetworkConfig(config) {
+/** 规范化网络配置（默认值/端口校验/用户环境变量），兼容后端返回与旧 localStorage 数据 */
+function normalizeNetworkConfig(raw) {
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const val = function(field) {
+        const v = src[field];
+        return (v === undefined || v === null || v === '') ? NETWORK_CONFIG_DEFAULTS[field] : v;
+    };
+    const rawPort = String(val('servicePort')).trim();
+    // 迁移：老版本（v1）用 servicePort === '0' 表示「随机端口」，统一按默认端口处理
+    const migratedPort = rawPort === '0' ? '' : rawPort;
+    const rawProxyPort = String(val('proxyPort')).trim();
+    return {
+        serviceHost: String(val('serviceHost')).trim(),
+        servicePort: normalizePort(migratedPort, '49374'),
+        servicePassword: String(val('servicePassword')).trim(),
+        proxyEnabled: !!val('proxyEnabled'),
+        proxyHost: String(val('proxyHost')).trim(),
+        proxyPort: normalizePort(rawProxyPort, '7897'),
+        noProxy: String(src.noProxy == null ? '' : src.noProxy).trim(),
+        userEnv: normalizeUserEnvList(src.userEnv),
+    };
+}
+
+/** 从 localStorage 读取本机旧网络配置（首次迁移来源，或后端配置尚未加载时的本机回退） */
+function readLocalNetworkConfig() {
+    const saved = readStore(NETWORK_CONFIG_KEY, NETWORK_CONFIG_DEFAULTS, [
+        'serviceHost', 'servicePort', 'servicePassword', 'proxyHost', 'proxyPort', 'noProxy',
+    ]);
+    return normalizeNetworkConfig(saved);
+}
+
+/** 将配置写入本机 localStorage（仅本机工作区同步，兼容旧逻辑与其他读取点） */
+function writeLocalNetworkConfig(config) {
     return writeStore(NETWORK_CONFIG_KEY, {
         serviceHost: config.serviceHost || '127.0.0.1',
         servicePort: normalizePort(config.servicePort, '49374'),
         servicePassword: config.servicePassword || '12345678',
         proxyEnabled: !!config.proxyEnabled,
         proxyHost: config.proxyHost || '127.0.0.1',
-        proxyPort: config.proxyPort || '7897',
+        proxyPort: normalizePort(config.proxyPort, '7897'),
         noProxy: config.noProxy || '',
         userEnv: normalizeUserEnvList(config.userEnv),
     }, ['serviceHost', 'servicePort', 'servicePassword', 'proxyHost', 'proxyPort', 'noProxy']);
+}
+
+/** 获取当前工作区的代理配置（供跨端路由的更新检查/下载使用）：
+ *  当前工作区配置已缓存时返回它；远端工作区尚未加载/加载失败时返回空对象，
+ *  避免把本机 localStorage 里的代理误传给远端节点；仅本机工作区回退旧 localStorage。 */
+export function getNetworkConfigForUpdateProxy() {
+    const ws = activeWorkspaceId();
+    if (activeNetworkConfigCache && activeNetworkConfigWorkspace === ws) {
+        return cloneNetworkConfig(activeNetworkConfigCache);
+    }
+    if (ws !== 'local') return {};
+    return readLocalNetworkConfig();
+}
+
+/** 获取当前工作区网络配置（同步读取缓存；仅本机工作区缓存未加载时回退 localStorage 兼容旧流程）
+ *  远端工作区缓存未加载/加载失败时返回空配置，避免把本机地址/口令/代理误用于远端节点。 */
+export function getNetworkConfig() {
+    const ws = activeWorkspaceId();
+    if (activeNetworkConfigCache && activeNetworkConfigWorkspace === ws) {
+        return cloneNetworkConfig(activeNetworkConfigCache);
+    }
+    if (ws !== 'local') return {};
+    return readLocalNetworkConfig();
+}
+
+/** 读取当前工作区节点的完整网络配置（经 WorkspaceCall 路由：本机→本机后端，远端→远端后端）。
+ *  本机工作区首次没有后端配置时，把旧 localStorage 配置迁移保存到本机后端。 */
+export async function loadActiveNetworkConfig(options) {
+    const force = !!(options && options.force);
+    const ws = activeWorkspaceId();
+    if (!force && activeNetworkConfigCache && activeNetworkConfigWorkspace === ws) {
+        return cloneNetworkConfig(activeNetworkConfigCache);
+    }
+    if (activeNetworkConfigLoading && activeNetworkConfigLoading.ws === ws) {
+        return activeNetworkConfigLoading.promise;
+    }
+    const promise = (async function() {
+        let state = await api.GetNetworkConfig();
+        let cfg = normalizeNetworkConfig(state && state.config ? state.config : state);
+        const initialized = !!(state && state.initialized);
+        if (!initialized && ws === 'local') {
+            // 首次迁移：把本机旧 localStorage 网络配置保存到本机后端文件（以后端文件为权威）
+            const legacy = readLocalNetworkConfig();
+            try {
+                const saved = await api.SaveNetworkConfig(legacy);
+                cfg = normalizeNetworkConfig(saved && saved.config ? saved.config : legacy);
+            } catch (_) {
+                cfg = legacy;
+            }
+        }
+        if (activeWorkspaceId() === ws) {
+            activeNetworkConfigCache = cfg;
+            activeNetworkConfigWorkspace = ws;
+            if (ws === 'local') writeLocalNetworkConfig(cfg);
+        }
+        return cloneNetworkConfig(cfg);
+    })();
+    activeNetworkConfigLoading = { ws: ws, promise: promise };
+    try {
+        return await promise;
+    } finally {
+        if (activeNetworkConfigLoading && activeNetworkConfigLoading.promise === promise) {
+            activeNetworkConfigLoading = null;
+        }
+    }
+}
+
+/** 保存当前工作区节点的网络配置（本机→本机后端，远端→远端后端），成功后更新前端缓存 */
+export async function saveNetworkConfig(config) {
+    const ws = activeWorkspaceId();
+    const next = normalizeNetworkConfig(config);
+    const state = await api.SaveNetworkConfig(next);
+    const saved = normalizeNetworkConfig(state && state.config ? state.config : next);
+    if (activeWorkspaceId() === ws) {
+        activeNetworkConfigCache = saved;
+        activeNetworkConfigWorkspace = ws;
+        if (ws === 'local') writeLocalNetworkConfig(saved);
+    }
+    return cloneNetworkConfig(saved);
 }
 
 /** 从 localStorage 读取页面 Web 服务配置（原样保留用户输入的监听地址，不做迁移/改写） */
@@ -319,9 +423,19 @@ export function updateProxyPreview() {
 }
 
 
-/** 将网络配置加载到输入框（配置弹窗的「网络」分区也复用）。 */
-export function loadProxyConfigToInputs() {
-    const config = getNetworkConfig();
+/** 将当前工作区网络配置加载到输入框（设置页「网络」分区）。 */
+export async function loadProxyConfigToInputs() {
+    const ws = activeWorkspaceId();
+    let config;
+    let loaded = true;
+    try {
+        config = await loadActiveNetworkConfig({ force: true });
+    } catch (e) {
+        loaded = false;
+        config = null;
+        showToast('获取当前工作区网络配置失败' + (ws !== 'local' ? '（远端节点可能未升级）' : '') + '：' + (e && e.message ? e.message : e), 'error');
+    }
+    if (activeWorkspaceId() !== ws) return;
     const serviceHostEl = document.getElementById('serviceHost');
     const servicePortEl = document.getElementById('servicePort');
     const proxyEnabledEl = document.getElementById('proxyEnabled');
@@ -330,14 +444,28 @@ export function loadProxyConfigToInputs() {
     const proxyNoProxyEl = document.getElementById('proxyNoProxy');
     const servicePwdEl = document.getElementById('servicePassword');
     const actionsEl = document.getElementById('proxyModalActions');
-    serviceHostEl.value = config.serviceHost;
-    servicePortEl.value = config.servicePort;
-    if (servicePwdEl) servicePwdEl.value = config.servicePassword || '';
-    proxyEnabledEl.checked = config.proxyEnabled;
-    proxyHostEl.value = config.proxyHost;
-    proxyPortEl.value = config.proxyPort;
-    if (proxyNoProxyEl) proxyNoProxyEl.value = config.noProxy || '';
-    const readonly = store.webRunning;
+    if (loaded && config) {
+        serviceHostEl.value = config.serviceHost;
+        servicePortEl.value = config.servicePort;
+        if (servicePwdEl) servicePwdEl.value = config.servicePassword || '';
+        proxyEnabledEl.checked = config.proxyEnabled;
+        proxyHostEl.value = config.proxyHost;
+        proxyPortEl.value = config.proxyPort;
+        if (proxyNoProxyEl) proxyNoProxyEl.value = config.noProxy || '';
+        renderUserEnvList(config.userEnv);
+    } else {
+        // 加载失败：清空表单，避免显示本机或上一工作区的旧参数造成误解（只读 + 禁用保存）
+        serviceHostEl.value = '';
+        servicePortEl.value = '';
+        if (servicePwdEl) servicePwdEl.value = '';
+        proxyEnabledEl.checked = false;
+        proxyHostEl.value = '';
+        proxyPortEl.value = '';
+        if (proxyNoProxyEl) proxyNoProxyEl.value = '';
+        renderUserEnvList([]);
+    }
+    // 只读状态跟随当前工作区的服务运行状态；配置获取失败时也禁止编辑，避免把回退/本机配置误存到当前节点
+    const readonly = store.webRunning || !loaded;
     serviceHostEl.readOnly = readonly;
     servicePortEl.readOnly = readonly;
     // 口令是"启动服务时设置的密码"（启动时写入 service.json、由 opencode 进程读取），
@@ -369,14 +497,18 @@ export function loadProxyConfigToInputs() {
         proxyPortEl.style.opacity = '';
         if (proxyNoProxyEl) proxyNoProxyEl.style.opacity = '';
     }
-    // 自定义环境变量：按保存的列表回填，并跟随服务运行态设置只读
-    renderUserEnvList(config.userEnv);
+    // 自定义环境变量只读态跟随服务运行状态（列表已在上面按加载结果回填或清空）
     applyUserEnvReadonly(readonly);
-    updateProxyPreview();
+    if (loaded) {
+        updateProxyPreview();
+    } else {
+        const preview = document.getElementById('proxyPreview');
+        if (preview) preview.textContent = '无法获取当前工作区网络配置';
+    }
 }
 
-/** 应用网络配置 */
-export function applyProxyConfig() {
+/** 应用网络配置（保存到当前工作区节点的后端配置文件） */
+export async function applyProxyConfig() {
     const serviceHost = document.getElementById('serviceHost').value.trim() || '127.0.0.1';
     const servicePort = document.getElementById('servicePort').value.trim() || '49374';
     const proxyEnabled = document.getElementById('proxyEnabled').checked;
@@ -405,7 +537,11 @@ export function applyProxyConfig() {
     const userEnv = readUserEnvRows()
         .map(row => ({ key: String(row.key || '').trim(), value: row.value == null ? '' : String(row.value) }))
         .filter(row => row.key);
-    saveNetworkConfig({ serviceHost, servicePort, servicePassword, proxyEnabled, proxyHost, proxyPort, noProxy, userEnv });
+    try {
+        await saveNetworkConfig({ serviceHost, servicePort, servicePassword, proxyEnabled, proxyHost, proxyPort, noProxy, userEnv });
+    } catch (e) {
+        showApiError('保存网络配置失败: ', e);
+    }
 }
 
 // ============================
@@ -993,3 +1129,38 @@ export async function autoStartFrontendServices() {
         }
     }
 }
+
+
+// ============================
+// 工作区切换 / 网络配置变更同步
+// ============================
+window.addEventListener('oc-workspace-switching', () => {
+    // 工作区开始切换：丢弃旧工作区缓存；新工作区配置在 oc-workspace-changed 后重新加载
+    activeNetworkConfigCache = null;
+    activeNetworkConfigWorkspace = '';
+    activeNetworkConfigLoading = null;
+});
+window.addEventListener('oc-workspace-changed', () => {
+    const section = document.querySelector('.cfg-section[data-cfg-section="network"]');
+    if (section && section.classList.contains('active')) {
+        // 设置页网络分区正在显示：加载新工作区配置并回填输入框（内部会 force 刷新缓存）
+        loadProxyConfigToInputs().catch(() => {});
+    } else {
+        loadActiveNetworkConfig().catch(() => {});
+    }
+});
+// 当前节点网络配置变更（本机保存或其他客户端通过 WorkspaceCall 保存）：
+// 强制刷新缓存（本机会同步 localStorage）；设置页网络分区正在显示且用户未在其中编辑时刷新输入框
+window.addEventListener('oc-network-config-changed', (ev) => {
+    const wid = ev && ev.detail && ev.detail.workspaceId;
+    if (wid && wid !== activeWorkspaceId()) return;
+    const section = document.querySelector('.cfg-section[data-cfg-section="network"]');
+    const sectionActive = !!(section && section.classList.contains('active'));
+    const editing = sectionActive && document.activeElement && section.contains(document.activeElement);
+    if (sectionActive && !editing) {
+        // 网络分区正在显示：loadProxyConfigToInputs 内部会 force 拉取并回填，避免再额外拉取一次
+        loadProxyConfigToInputs().catch(() => {});
+    } else {
+        loadActiveNetworkConfig({ force: true }).catch(() => {});
+    }
+});

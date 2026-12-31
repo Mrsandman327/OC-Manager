@@ -821,6 +821,37 @@ type EnvKV struct {
 	Value string `json:"value"`
 }
 
+// ServiceNetworkConfig 是 OpenCode 服务网络配置的完整持久化结构（字段与前端网络配置一致）。
+// 该配置按节点保存在各自 OC Manager 的配置目录中，本机与远端工作区都读写各自节点的这份配置。
+type ServiceNetworkConfig struct {
+	ServiceHost     string  `json:"serviceHost"`
+	ServicePort     string  `json:"servicePort"`
+	ServicePassword string  `json:"servicePassword"`
+	ProxyEnabled    bool    `json:"proxyEnabled"`
+	ProxyHost       string  `json:"proxyHost"`
+	ProxyPort       string  `json:"proxyPort"`
+	NoProxy         string  `json:"noProxy"`
+	UserEnv         []EnvKV `json:"userEnv,omitempty"`
+}
+
+// ProxyConfig 将完整网络配置转换为启动/下载使用的代理配置。
+func (c ServiceNetworkConfig) ProxyConfig() ProxyConfig {
+	return ProxyConfig{
+		ProxyEnabled: c.ProxyEnabled,
+		ProxyHost:    c.ProxyHost,
+		ProxyPort:    c.ProxyPort,
+		NoProxy:      c.NoProxy,
+		UserEnv:      c.UserEnv,
+	}
+}
+
+// ServiceNetworkConfigState 是 GetNetworkConfig/SaveNetworkConfig 的返回。
+// Initialized 为 false 表示该节点尚未保存过完整网络配置文件（前端可据此执行旧 localStorage 迁移）。
+type ServiceNetworkConfigState struct {
+	Initialized bool                 `json:"initialized"`
+	Config      ServiceNetworkConfig `json:"config"`
+}
+
 // ProxyURL 返回应用内代理配置对应的代理 URL。
 // 未启用代理时返回空字符串；主机留空时回退到 127.0.0.1，端口留空时回退到 7897，
 // 使 git、opencode 服务与更新下载三处共享同一套默认值。
