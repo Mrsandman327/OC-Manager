@@ -111,7 +111,7 @@ export function renderTabsBar() {
 
 /** 打开会话 Tab（已存在则切换并更新标题；首次打开只注册，加载交给 selectSession 原流程）
  *  移动端（isMobileTreeMode）单会话模式：打开新会话前关闭其他所有 Tab */
-export function openSessionTab(sessionID, title) {
+export function openSessionTab(sessionID, title, deferRender) {
     if (!sessionID) return;
     // 移动端单会话：先关闭其他 Tab，只保留当前这一个
     if (isMobileTreeMode()) {
@@ -130,7 +130,8 @@ export function openSessionTab(sessionID, title) {
     store.openTabs.push({ sessionID: sessionID, title: title || sessionID });
     store.tabCacheVersion[sessionID] = 0;
     store.tabRenderedVersion[sessionID] = 0;
-    renderTabsBar();
+    // deferRender=true 供批量注册多个 Tab 时使用，由调用方在循环结束后统一重绘一次
+    if (!deferRender) renderTabsBar();
 }
 
 /** 激活指定会话的消息容器：显示它、隐藏其他；容器不存在时创建并触发加载。

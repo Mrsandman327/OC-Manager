@@ -12,11 +12,12 @@ import { store, ACTIVE_WORKSPACE_KEY } from './state.js';
 import { api } from './apicall.js';
 import { showToast, isDesktopRuntime, bindOverlayClose } from './utils.js';
 import { clearClientUI } from '../pages/chat/service.js';
-import { renderTabsBar } from '../pages/chat/tabs.js';
-import { resetSessionViewState } from '../pages/chat/session.js';
+import { renderTabsBar, openSessionTab } from '../pages/chat/tabs.js';
+import { resetSessionViewState, selectSession } from '../pages/chat/session.js';
 import { loadActiveNetworkConfig } from '../pages/chat/config.js';
 import { startEventStream } from '../pages/chat/events.js';
 import { disposeTerminals } from '../pages/filebrowser/terminal.js';
+import { isMobileTreeMode } from '../pages/chat/mobile.js';
 
 // 上次激活的工作区 ID 存储在 localStorage（节点配置与密码由后端保存在本机配置文件）
 
@@ -28,6 +29,88 @@ let menuOpen = false;
 let workspaceStatusSeq = 0;
 let manageOverlayOpen = false;
 let editingId = '';
+// 每个工作区上次打开的多会话 Tab 与激活会话（仅内存缓存，切回时在会话树加载完成后校验恢复）
+const workspaceTabsCache = new Map(); // workspaceId -> { openTabs: [{sessionID,title}], activeSessionId }
+let pendingRestore = null;            // { workspaceId, openTabs, activeSessionId }
+
+/** 切换走前保存当前工作区的打开 Tab 与激活会话 */
+function saveWorkspaceTabs(wsId) {
+    if (!wsId) return;
+    // 正处于“等待恢复”且还没恢复出 Tab 就被切走：保留原缓存，避免用空列表覆盖
+    if (pendingRestore && pendingRestore.workspaceId === wsId && !(store.openTabs && store.openTabs.length)) return;
+    const tabs = (store.openTabs || [])
+        .filter((t) => t && t.sessionID)
+        .map((t) => ({ sessionID: t.sessionID, title: t.title || '' }));
+    const active = store.activeTabId || store.currentSessionId || '';
+    if (!tabs.length) {
+        workspaceTabsCache.delete(wsId);
+        return;
+    }
+    workspaceTabsCache.set(wsId, { openTabs: tabs, activeSessionId: active });
+}
+
+function clearWorkspaceTabs(wsId) {
+    if (!wsId) return;
+    workspaceTabsCache.delete(wsId);
+    if (pendingRestore && pendingRestore.workspaceId === wsId) pendingRestore = null;
+}
+
+// 会话树加载完成：按 sessionMap 校验缓存的 Tab，过滤已删除会话后恢复 Tab 条并打开激活会话
+window.addEventListener('oc-tree-built', (ev) => {
+    const detail = (ev && ev.detail) || {};
+    if (!pendingRestore) return;
+    if (detail.epoch !== (store.workspaceEpoch || 0)) return;
+    const workspaceId = pendingRestore.workspaceId;
+    if ((store.activeWorkspaceId || 'local') !== workspaceId) return;
+    // 树失败或暂时空树：保留 pendingRestore 与缓存，等后续树重建成功或下次切换再校验
+    if (!detail.ok || detail.empty) return;
+    const pending = pendingRestore;
+    pendingRestore = null;
+    // 等待期间用户已自行打开 Tab：以用户操作为准，放弃旧快照（不覆盖、不合并）
+    if (store.openTabs && store.openTabs.length) {
+        workspaceTabsCache.delete(workspaceId);
+        return;
+    }
+    try {
+        const sessionMap = store.sessionMap || {};
+        const valid = pending.openTabs.filter((t) => t && t.sessionID && sessionMap[t.sessionID]);
+        if (!valid.length) {
+            workspaceTabsCache.delete(workspaceId);
+            return;
+        }
+        const activeId = pending.activeSessionId && valid.some((t) => t.sessionID === pending.activeSessionId)
+            ? pending.activeSessionId
+            : valid[0].sessionID;
+        // 窄屏单会话模式只恢复激活会话，避免 openSessionTab 内部关闭其它 Tab 导致状态不一致
+        const restoreTabs = isMobileTreeMode()
+            ? valid.filter((t) => t.sessionID === activeId)
+            : valid;
+        store.openTabs = [];
+        restoreTabs.forEach((t) => openSessionTab(
+            t.sessionID,
+            (sessionMap[t.sessionID] && sessionMap[t.sessionID].title) || t.title || t.sessionID,
+            true
+        ));
+        store.activeTabId = activeId;
+        renderTabsBar();
+        workspaceTabsCache.delete(workspaceId);
+        selectSession(activeId).catch((e) => { console.warn('[workspace] 恢复激活会话失败:', e); });
+    } catch (e) {
+        console.warn('[workspace] 恢复 Tab 失败:', e);
+        // 回滚可能注册了一半的 Tab 状态并重绘 Tab 栏
+        store.openTabs = [];
+        store.activeTabId = '';
+        store.currentSessionId = '';
+        try { renderTabsBar(); } catch (_) {}
+        workspaceTabsCache.delete(workspaceId);
+    }
+});
+
+// 服务未运行/离线：丢弃当前工作区缓存的 Tab 恢复状态
+window.addEventListener('oc-workspace-tabs-clear', (ev) => {
+    const wsId = ev && ev.detail && ev.detail.workspaceId;
+    if (wsId) clearWorkspaceTabs(wsId);
+});
 let loginTargetId = '';
 let loginThenSwitch = false;
 // 切换意图序号：每次用户发起切换/直接切换自增，用于丢弃已过期的离线重连结果
@@ -430,7 +513,10 @@ async function deleteWorkspace(id) {
                 store.workspaces.unshift(localPlaceholder());
             }
             switchWorkspace('local', true, true);
+            // switchWorkspace 会先保存旧工作区 Tab 缓存，删除后再清掉该缓存
+            clearWorkspaceTabs(id);
         } else {
+            clearWorkspaceTabs(id);
             await refreshWorkspaces();
         }
         showToast('已删除远端工作区', 'success');
@@ -636,6 +722,8 @@ export function switchWorkspace(id, skipStatusCheck, silent) {
             return;
         }
     }
+    // 保存旧工作区打开的 Tab 与激活会话（内存缓存，用于下次切回恢复）
+    saveWorkspaceTabs(store.activeWorkspaceId || 'local');
     // 切换前释放旧工作区的内嵌终端：此时 activeWorkspaceId 仍指向旧工作区，
     // PtyDelete 会正确发往旧工作区，避免旧 PTY 残留或切到新工作区后误删新工作区终端
     try { disposeTerminals(); } catch (_) {}
@@ -646,6 +734,11 @@ export function switchWorkspace(id, skipStatusCheck, silent) {
     window.dispatchEvent(new CustomEvent('oc-workspace-switching', { detail: { workspaceId: id } }));
     resetWorkspaceRuntimeState();
     renderSwitcher();
+    // 目标工作区有缓存时只挂起恢复：等会话树加载后再校验、创建 Tab 与打开激活会话
+    const cachedTabs = workspaceTabsCache.get(id);
+    pendingRestore = cachedTabs && cachedTabs.openTabs && cachedTabs.openTabs.length
+        ? { workspaceId: id, openTabs: cachedTabs.openTabs.map((t) => ({ sessionID: t.sessionID, title: t.title || '' })), activeSessionId: cachedTabs.activeSessionId || '' }
+        : null;
     window.dispatchEvent(new CustomEvent('oc-workspace-changed', { detail: { workspaceId: id } }));
     reloadCurrentView();
     if (!silent) showToast('已切换到「' + ws.name + '」', 'success');
@@ -705,6 +798,10 @@ function applyWorkspaceStatusEvent(info) {
         ws.latencyMs = info.latencyMs;
         changed = true;
     }
+    // 远端节点离线/未认证：丢弃该工作区的 Tab 恢复缓存（服务离线不保留旧 Tab）
+    if (ws.type === 'remote' && (ws.status === 'offline' || ws.status === 'unauthenticated')) {
+        clearWorkspaceTabs(ws.id);
+    }
     if (!changed) return;
     // renderSwitcher 内部已重建切换器、下拉菜单与管理列表，这里只需在菜单打开时同步位置
     try { renderSwitcher(); } catch (_) {}
@@ -744,6 +841,10 @@ export async function refreshWorkspaces() {
             });
         }
         store.workspaces = list;
+        // 清理后端已删除工作区（未走本地 deleteWorkspace 路径）残留的 Tab 缓存
+        Array.from(workspaceTabsCache.keys()).forEach((key) => {
+            if (key !== 'local' && !list.some((w) => w.id === key)) clearWorkspaceTabs(key);
+        });
         const active = store.activeWorkspaceId || 'local';
         if (!list.some((w) => w.id === active)) {
             // 当前工作区已被删除/不可用：确保列表有本机项后走与切换一致的清理与重载流程
@@ -752,6 +853,9 @@ export async function refreshWorkspaces() {
                 store.workspaces = list;
             }
             switchWorkspace('local', true);
+            // switchWorkspace 会先保存旧工作区缓存；仅对真正的远端工作区补清一次
+            // （本机列表暂缺 local 时不能清 local 的缓存/pending）
+            if (active !== 'local') clearWorkspaceTabs(active);
             return;
         }
         renderSwitcher();

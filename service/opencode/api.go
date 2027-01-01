@@ -476,7 +476,9 @@ func fetchSessionList(base, directory, password string, limit int) []treeSession
 func GetProjectTree(knownDirs string) string {
 	base, err := getWebSessionBase()
 	if err != nil {
-		return "[]"
+		// 返回空串而不是 "[]"，让前端区分“请求失败”与“正常暂无会话”：
+		// 失败时显示“加载树失败”并允许 startWeb 重试一次，正常空树显示空态。
+		return ""
 	}
 	password := ""
 	if sess := getWebSession(); sess != nil {

@@ -69,6 +69,7 @@ export async function checkWebStatus() {
         }
         if (store.webRunning) {
             startEventStream();
+            // buildTreeOnce 会在唯一出口派发 oc-tree-built，供工作区模块校验/恢复上次打开的 Tab
             buildTree();
             loadServiceStatus();
             loadAgentModelSelectors(currentDir());
@@ -85,6 +86,10 @@ export async function checkWebStatus() {
             // 覆盖「另一端点击停止」只收到状态事件、未走 stopWeb 的情况
             const hasStaleUI = !!store.currentSessionId || (store.sessions && store.sessions.length > 0) ||
                 (store.openTabs && store.openTabs.length > 0);
+            // 仅在运行→停止（含另一端点击停止后收到事件）时清理并清掉 Tab 缓存；
+            // 切到本来就未启动的工作区不清理，等服务启动后仍可恢复上次打开的 Tab。
+            // 注意：wasRunning 的可靠性依赖切换工作区时 resetWorkspaceRuntimeState 已把 webRunning 置 false，
+            // 因此这里为 false 表示“刚到工作区就未运行”，而不是“刚被停止”。
             if (wasRunning || hasStaleUI) resetClientStateAfterStop();
             renderServiceStatus();
         }
@@ -669,6 +674,8 @@ export function renderServiceStatus() {
 
 /** 启动 OpenCode Web 服务 */
 export async function startWeb() {
+    // 记录发起时的工区代数：启动/树加载/1 秒重试期间若切换了工作区，后续写入与请求都要放弃
+    const epoch = store.workspaceEpoch || 0;
     // 兜底地址仅本机工作区使用；远端工作区只使用后端返回的 URL，避免把本机默认值误当远端配置
     const localConfig = isRemoteWorkspaceActive() ? null : getNetworkConfig();
     const fallbackURL = localConfig
@@ -678,6 +685,7 @@ export async function startWeb() {
     // 前端只发启动命令，不再把本机参数跨端传递。
     try {
         const result = await api.StartOpenCodeWeb(0, '', '', {});
+        if ((store.workspaceEpoch || 0) !== epoch) return;
         if (result.running) {
             store.webRunning = true;
             // 远端工作区后端未返回 URL 时保留已有地址，避免清空远端服务地址
@@ -686,9 +694,13 @@ export async function startWeb() {
             updateWebUI();
             startEventStream();
             var treeLoaded = await buildTree();
-            if (!treeLoaded) {
+            if ((store.workspaceEpoch || 0) !== epoch) return;
+            // 空树也重试一次：服务刚启动时会话列表可能尚未就绪返回空数组（空树返回 true 不能再只看 treeLoaded）
+            if (!treeLoaded || !(window._lastProjectTree || []).length) {
                 await new Promise(resolve => setTimeout(resolve, 1000));
+                if ((store.workspaceEpoch || 0) !== epoch) return;
                 await buildTree();
+                if ((store.workspaceEpoch || 0) !== epoch) return;
             }
             loadServiceStatus();
             loadAgentModelSelectors(currentDir());
@@ -698,6 +710,7 @@ export async function startWeb() {
             showToast('启动失败: ' + result.error, 'error');
         }
     } catch (e) {
+        if ((store.workspaceEpoch || 0) !== epoch) return;
         showApiError('启动失败: ', e);
     } finally {
         updateWebUI();
@@ -708,6 +721,12 @@ export async function startWeb() {
 /** 停止 OpenCode 后清理所有会话相关的客户端状态（会话列表、会话区、属性面板、缓存）。
  *  本机点击停止与收到其它客户端触发的停止通知都走这里，保证两端界面一致。 */
 export function resetClientStateAfterStop() {
+    // 服务停止：清掉当前工作区缓存的 Tab 恢复状态（停止后不再恢复旧 Tab）
+    try {
+        window.dispatchEvent(new CustomEvent('oc-workspace-tabs-clear', {
+            detail: { workspaceId: store.activeWorkspaceId || 'local' }
+        }));
+    } catch (_) {}
     store.webRunning = false;
     store.webURL = '';
     store.currentSessionId = '';

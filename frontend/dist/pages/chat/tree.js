@@ -93,31 +93,69 @@ export function wasSessionDeletedLocally(id) {
  *  await 到的是同一个结果。**所有入口都必须走这里**，不要直接调
  *  buildTreeOnce —— 绕过闸门等于把并发重建又放回来。 */
 export async function buildTree() {
+    // 服务未运行时不构建树，也不派发 oc-tree-built（保留工作区模块的挂起恢复）
     if (!store.webRunning) return false;
     return treeGate(buildTreeOnce);
 }
 
+/** 通知其他模块树构建结果（成功/空树/失败 + 工作区与代数），供工作区恢复 Tab 等使用。
+ *  放在 buildTreeOnce 唯一出口：checkWebStatus、刷新按钮、事件驱动重建、启动重试等路径都能兑现挂起的恢复。 */
+function emitTreeBuilt(ok, empty, epochAtStart) {
+    window.dispatchEvent(new CustomEvent('oc-tree-built', {
+        detail: {
+            epoch: epochAtStart || 0,
+            ok: !!ok,
+            empty: !!empty
+        }
+    }));
+}
+
+/** 树加载失败时的统一 DOM/状态复位与事件派发 */
+function resetTreeAfterLoadFailed(epochAtStart) {
+    window._lastProjectTree = [];
+    store.sessionMap = {};
+    const treeEl = document.getElementById('ocTree');
+    if (treeEl) treeEl.innerHTML = '<div class="empty-state empty-state--sm">加载树失败</div>';
+    updateTreeSummary([]);
+    emitTreeBuilt(false, false, epochAtStart);
+}
+
 /** 单次重建：拉全量树 + 整树渲染。不对外。 */
 async function buildTreeOnce() {
+    // 捕获请求发起时的工作区代数：异步返回后即使已切换工作区，事件仍携带旧代数，
+    // 监听方据此丢弃旧树的恢复动作（不能派发时再读 store，那时已是新值）。
+    const epochAtStart = store.workspaceEpoch || 0;
     try {
         // 绑定签名仍是 GetProjectTree(string)，但 v2 侧已忽略该参数：
         // 后端不传 directory 直接返回全部根会话，再在本地按 location.directory 分组。
         const json = await api.GetProjectTree('');
-        if (json && json !== '[]') {
-            const tree = JSON.parse(json);
-            window._lastProjectTree = tree;
-            renderTree(tree);
-            return true;
-        } else {
-            window._lastProjectTree = [];
-            document.getElementById('ocTree').innerHTML = '<div class="empty-state empty-state--sm">暂无会话，新建会话后将自动出现</div>';
-            updateTreeSummary([]);
+        // 旧工作区响应不回写新工作区 DOM/状态（apicall 层已按 epoch 拒绝，这里再做一层防御）
+        if ((store.workspaceEpoch || 0) !== epochAtStart) return false;
+        if (!json) {
+            // 接口异常但未 reject、返回空值：按加载失败处理（不能当成“正常空树”去清工作区 Tab 缓存）
+            resetTreeAfterLoadFailed(epochAtStart);
             return false;
         }
-    } catch (_) {
+        const tree = JSON.parse(json);
+        // 按解析结果判空，兼容 "[]"、"null"、带空白等返回，避免把非数组当成有效树
+        const empty = !Array.isArray(tree) || tree.length === 0;
+        if (!empty) {
+            window._lastProjectTree = tree;
+            renderTree(tree);
+            emitTreeBuilt(true, false, epochAtStart);
+            return true;
+        }
         window._lastProjectTree = [];
-        document.getElementById('ocTree').innerHTML = '<div class="empty-state empty-state--sm">加载树失败</div>';
+        const treeEl = document.getElementById('ocTree');
+        if (treeEl) treeEl.innerHTML = '<div class="empty-state empty-state--sm">暂无会话，新建会话后将自动出现</div>';
         updateTreeSummary([]);
+        // 请求成功但暂无会话：ok=true + empty=true；返回 true 表示加载成功（刷新树不再提示失败）
+        emitTreeBuilt(true, true, epochAtStart);
+        return true;
+    } catch (_) {
+        // 切换工作区后旧请求被 epoch 校验拒绝：不要回写新工作区的树 DOM/状态
+        if ((store.workspaceEpoch || 0) !== epochAtStart) return false;
+        resetTreeAfterLoadFailed(epochAtStart);
         return false;
     }
 }
