@@ -625,9 +625,16 @@ export function switchWorkspace(id, skipStatusCheck, silent) {
     switchIntent++;
     closeWsMenu();
     if (id === (store.activeWorkspaceId || 'local')) return;
-    if (!skipStatusCheck && ws.type === 'remote' && (ws.status === 'unauthenticated' || ws.status === 'offline')) {
-        openLoginModal(id, true);
-        return;
+    if (!skipStatusCheck && ws.type === 'remote') {
+        if (ws.status === 'unauthenticated' || ws.status === 'offline') {
+            openLoginModal(id, true);
+            return;
+        }
+        // 重连中（connecting）不允许进入：此时远端尚未连上，切进去只会得到全空界面
+        if (ws.status === 'connecting') {
+            if (!silent) showToast('远端工作区「' + ws.name + '」正在连接中，请稍后重试', 'info');
+            return;
+        }
     }
     // 切换前释放旧工作区的内嵌终端：此时 activeWorkspaceId 仍指向旧工作区，
     // PtyDelete 会正确发往旧工作区，避免旧 PTY 残留或切到新工作区后误删新工作区终端

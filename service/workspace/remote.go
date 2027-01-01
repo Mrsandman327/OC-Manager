@@ -21,6 +21,9 @@ var ErrUnauthorized = errors.New("远端工作区需要登录")
 const (
 	// remoteCallTimeout 是普通远端接口调用的超时时间（OpenCode 接口可能较慢）。
 	remoteCallTimeout = 120 * time.Second
+	// remoteEventHeartbeatTimeout 是远端事件流心跳超时：对端 /events 每 15 秒发送一次
+	// `: heartbeat` 注释行，连续 45 秒（3 个周期）收不到任意数据即判定连接失效并触发重连。
+	remoteEventHeartbeatTimeout = 45 * time.Second
 	// sseReadBuffer 是读取 SSE 事件行的缓冲大小（事件数据可能较大）。
 	sseReadBuffer = 1 << 20
 )
@@ -185,11 +188,44 @@ func (c *remoteClient) streamEvents(ctx context.Context, onEvent func(name, data
 	if resp.StatusCode != http.StatusOK {
 		return responseError(resp, fmt.Sprintf("连接事件流失败（HTTP %d）", resp.StatusCode))
 	}
-	reader := bufio.NewReaderSize(resp.Body, sseReadBuffer)
+	// SSE 读取放到独立 goroutine，主循环用 45 秒心跳超时控制：
+	// 对端每 15 秒发一次 `: heartbeat` 注释行，只要收到任意行就重置计时器；
+	// 连续 45 秒无任何数据（静默断网/隧道断流）即返回错误，由 runNode 置 offline 并退避重连。
+	type streamLine struct {
+		line string
+		err  error
+	}
+	lines := make(chan streamLine, 1)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		reader := bufio.NewReaderSize(resp.Body, sseReadBuffer)
+		for {
+			line, err := reader.ReadString('\n')
+			select {
+			case lines <- streamLine{line: line, err: err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	eventName := ""
 	var dataLines []string
+	heartbeatTimer := time.NewTimer(remoteEventHeartbeatTimeout)
+	defer heartbeatTimer.Stop()
 	for {
-		line, err := reader.ReadString('\n')
+		var next streamLine
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-heartbeatTimer.C:
+			return errors.New("事件流心跳超时")
+		case next = <-lines:
+		}
+		line, err := next.line, next.err
 		if len(line) > 0 {
 			line = strings.TrimRight(line, "\r\n")
 			switch {
@@ -205,7 +241,7 @@ func (c *remoteClient) streamEvents(ctx context.Context, onEvent func(name, data
 				eventName = ""
 				dataLines = dataLines[:0]
 			case strings.HasPrefix(line, ":"):
-				// 注释行（心跳）忽略
+				// 注释行（心跳）仅用于重置上面的心跳计时器
 			case strings.HasPrefix(line, "event:"):
 				eventName = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 			case strings.HasPrefix(line, "data:"):
@@ -223,6 +259,10 @@ func (c *remoteClient) streamEvents(ctx context.Context, onEvent func(name, data
 			}
 			return err
 		}
+		// 在本轮处理完（含同步 onEvent 回调）之后再重置心跳计时器，
+		// 让 45 秒窗口只覆盖等待远端数据的时间，避免回调耗时被计入下一轮而误判超时。
+		// Go 1.23+ 的 Timer.Reset 会丢弃可能已触发的旧值，无需 Stop/drain。
+		heartbeatTimer.Reset(remoteEventHeartbeatTimeout)
 	}
 }
 
