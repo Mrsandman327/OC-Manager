@@ -5,7 +5,7 @@
 //       core/apicall.js（api）、chat/btw.js（syncBtwToSession）、chat/mobile.js（isMobileTreeMode）、chat/tabs.js（openSessionTab, renderTabsBar, setTabActivationHandler）、
 //       chat/sidepanel.js（refreshSubtaskPanel, scheduleSubtaskExtraction）、chat/events.js（loadSessionStatuses）、
 //       chat/render.js（isSessionBusy, smartScroll, updateSendButton, renderMessages）、
-//       chat/search.js（resetUserNav）、chat/cache.js（cacheMessages, ensurePendingAssistant, renderPendingAssistantPlaceholder, renderCachedMessages）
+//       chat/search.js（resetUserNav）、chat/cache.js（cacheMessages, ensurePendingAssistant, renderCachedMessages）
 //       filebrowser/browser.js（openFileBrowserStandaloneFor）——保留全局守卫调用
 // 解环说明：updateSendButton 已移入 chat/render.js；pendingWorkDir 已移入 core/state.js 的 store；
 //           通过 setTabActivationHandler 向 tabs.js 注入会话激活加载回调，避免 tabs↔session 循环依赖；
@@ -29,7 +29,7 @@ import { isKnownCommand, isKnownSkill, isFixedCommand, executeFixedCmd } from '.
 import { parseBtwCommand } from '../../core/btw.js';
 import { syncBtwToSession } from './btw.js';
 import { resetUserNav, updateUserNav, shiftUserNavIndex, isSearchNavActive } from './search.js';
-import { cacheMessages, ensurePendingAssistant, renderPendingAssistantPlaceholder, renderCachedMessages, cacheLocalUserMessage, removeLocalUserMessage, removePendingAssistant, prependMessages } from './cache.js';
+import { cacheMessages, ensurePendingAssistant, renderCachedMessages, cacheLocalUserMessage, removeLocalUserMessage, removePendingAssistant, prependMessages } from './cache.js';
 import { openFileBrowserStandaloneFor } from '../filebrowser/browser.js';
 // 知识库 @ 引用：collectKnowledgeRefs 取引用全文注入发送 parts，clearKnowledgeRefs 在发送成功后清空引用区。
 // 该模块不识 session.js，无循环依赖。
@@ -1460,11 +1460,9 @@ export async function sendPrompt() {
             // 传入 localMessageId 与完整 parts（正文 + 附件快照）：该 id 会随请求发给 opencode，
             // 服务端确认后的消息 id 与本地一致，回执按 id 精确命中；附件也立即可见。
             cacheLocalUserMessage(store.currentSessionId, localMessageId, buildParts(text, attachedBackup));
-            if (isMobileTreeMode()) {
-                renderPendingAssistantPlaceholder(store.currentSessionId);
-            } else {
-                renderCachedMessages(store.currentSessionId);
-            }
+            // 移动端与桌面端统一走缓存渲染：立即显示已有消息 + 乐观用户消息 + 等待占位卡片，
+            // 不再整体清空 DOM 只显示一行「正在等待模型回复」（会全屏闪一下），后续由 SSE 增量更新
+            renderCachedMessages(store.currentSessionId);
             smartScroll(getActiveMessagesEl(), true);
             updateSendButton();
         }
@@ -1607,9 +1605,9 @@ export async function sendPrompt() {
             }
         }
         clearKnowledgeRefs();
-        if (!isMobileTreeMode()) {
-            await loadMessages();
-        }
+        // 移动端与桌面端一致：发送后拉取服务端消息做一次权威校对（合并 inbox、确认乐观消息），
+        // SSE 丢事件或延迟时也能靠这次拉取恢复，不再只依赖实时事件
+        await loadMessages();
         smartScroll(getActiveMessagesEl(), true);
         // 状态由本地意图 + SSE 事件/活动事件驱动；active 不参与发送后的周期判定。
         updateSendButton();

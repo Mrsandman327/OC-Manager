@@ -380,10 +380,3 @@ export function ensurePendingAssistant(sessionID) {
     });
 }
 
-/** 渲染等待助手回复的占位提示 */
-export function renderPendingAssistantPlaceholder(sessionID) {
-	if (!sessionID || sessionID !== store.currentSessionId) return;
-	const box = getTabMessagesEl(sessionID);
-	if (!box) return;
-	box.innerHTML = '<div class="empty-state empty-state--sm">正在等待模型回复...</div>';
-}
