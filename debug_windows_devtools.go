@@ -1,4 +1,4 @@
-//go:build devtools && windows
+//go:build devtools && windows && !server
 
 package main
 

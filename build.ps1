@@ -10,6 +10,8 @@ param(
 
     [switch]$Clean,
 
+    [switch]$Server,
+
     [switch]$Help
 )
 
@@ -24,8 +26,9 @@ $platformMap = @{
 $platforms = @('windows', 'linux', 'mac')
 $arches = @('amd64', 'arm64')
 
-# 产物名固定，平台和架构用目录区分
-$binName = 'oc-manager'
+# 产物名固定，平台和架构用目录区分；
+# -Server 构建纯服务版（oc-manager-server，go build -tags server，不依赖 Wails/WebView）
+$binName = if ($Server) { 'oc-manager-server' } else { 'oc-manager' }
 
 # 构造一个构建目标；Output 使用正斜杠：
 # Taskfile 的命令由 sh 执行，Windows 的反斜杠会被当成转义符。
@@ -66,6 +69,7 @@ function Show-Usage {
     Write-Host '选项:'
     Write-Host '  -All     一次生成全部 6 个目标（Windows / Linux / macOS × amd64 / arm64）'
     Write-Host '  -Clean   构建前删除对应的输出目录'
+    Write-Host '  -Server  构建纯服务版（oc-manager-server，纯 Go，不依赖 Wails/WebView）'
     Write-Host '  -Help    显示帮助'
     Write-Host ''
     Write-Host '输出（按平台 / 架构分目录）:'
@@ -76,12 +80,19 @@ function Show-Usage {
     Write-Host '  bin-darwin/amd64/oc-manager'
     Write-Host '  bin-darwin/arm64/oc-manager'
     Write-Host ''
+    Write-Host '服务版（-Server）输出：同目录下的 oc-manager-server(.exe)，例如:'
+    Write-Host '  bin-win/amd64/oc-manager-server.exe'
+    Write-Host '  bin-linux/amd64/oc-manager-server'
+    Write-Host '  bin-darwin/arm64/oc-manager-server'
+    Write-Host ''
     Write-Host '示例:'
     Write-Host '  build.ps1'
     Write-Host '  build.ps1 -All'
     Write-Host '  build.ps1 linux amd64'
     Write-Host '  build.ps1 mac arm64 -Clean'
     Write-Host '  build.ps1 windows'
+    Write-Host '  build.ps1 -Server -All'
+    Write-Host '  build.ps1 linux amd64 -Server'
     Write-Host ''
 }
 
@@ -267,7 +278,7 @@ if ($All) {
     }
 }
 
-if (-not (Get-Command wails3 -ErrorAction SilentlyContinue)) {
+if (-not $Server -and -not (Get-Command wails3 -ErrorAction SilentlyContinue)) {
     Write-Host '未在 PATH 中找到 wails3 命令。' -ForegroundColor Red
     exit 1
 }
@@ -301,10 +312,17 @@ foreach ($t in $selected) {
     }
 
     Write-Host ''
-    Write-Host "正在构建 $($t.Label) / $($t.Arch) -> $($t.Output)（CGO_ENABLED=0）..." -ForegroundColor Green
-
-    & wails3 build "OUTPUT=$($t.Output)"
-    $code = $LASTEXITCODE
+    if ($Server) {
+        Write-Host "正在构建 $($t.Label) / $($t.Arch) -> $($t.Output)（服务版，纯 Go，CGO_ENABLED=0）..." -ForegroundColor Green
+        # 纯服务版走 go build -tags server，不需要 wails3 CLI / WebView / GTK；
+        # -trimpath 去掉本机路径，便于跨机器分发。
+        & go build -tags server -trimpath -o $t.Output .
+        $code = $LASTEXITCODE
+    } else {
+        Write-Host "正在构建 $($t.Label) / $($t.Arch) -> $($t.Output)（CGO_ENABLED=0）..." -ForegroundColor Green
+        & wails3 build "OUTPUT=$($t.Output)"
+        $code = $LASTEXITCODE
+    }
 
     # 恢复环境变量，避免影响当前终端后续的普通构建
     Remove-Item Env:GOOS, Env:GOARCH, Env:CGO_ENABLED, Env:WAILS_PUREGO -ErrorAction SilentlyContinue

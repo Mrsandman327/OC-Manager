@@ -3,7 +3,10 @@
 //
 // 设计要点（对齐 service/opencode/updater.go 的成熟模式）：
 //   - 更新源为 GitHub 公开仓库 Mrsandman327/OC-Manager 的最新 Release；
-//   - 资产按当前平台/架构命名：oc-manager-{windows|linux|darwin}-{amd64|arm64}[.exe]；
+//   - 资产按当前变体/平台/架构命名：
+//     - 桌面版 oc-manager-{windows|linux|darwin}-{amd64|arm64}[.exe]
+//     - 服务版 oc-manager-server-{windows|linux|darwin}-{amd64|arm64}[.exe]
+//     前缀由 build tag 决定（见 variant_desktop.go / variant_server.go）
 //   - 检查与下载走同一代理链（应用显式代理 > 环境变量 > 系统代理 > 直连），
 //     重定向只允许 GitHub 域名；
 //   - 下载到 <exeDir>/.update-oc/，完成后跑 `新文件 --version` 校验版本；
@@ -50,8 +53,8 @@ const (
 	githubLatestPage = "https://github.com/" + githubRepo + "/releases/latest"
 	// updateDirName 更新缓冲目录名（与 exe 同级：<exeDir>/.update-oc）。
 	updateDirName = ".update-oc"
-	// updateStateName 状态持久化文件名。
-	updateStateName = "state.json"
+	// updateStateNameSuffix 状态持久化文件名后缀（实际文件名为 <appAssetPrefix>.state.json）。
+	updateStateNameSuffix = ".state.json"
 	// updateProgressTick 下载进度落内存的节流间隔。
 	updateProgressTick = 300 * time.Millisecond
 	// versionCheckTimeout 检查最新版本 / 查询资产摘要的总超时（下载大文件不设总超时）。
@@ -64,40 +67,36 @@ var versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.\-+]*$`)
 // errUpdateCancelled 用户主动取消下载（不进入失败状态）。
 var errUpdateCancelled = errors.New("更新已取消")
 
-// platformAssetName 返回当前平台对应的更新资产文件名（与发布资产命名约定一致）。
+// platformAssetName 返回当前平台、当前变体（桌面版 / 服务版）对应的更新资产文件名。
+// 命名约定：<appAssetPrefix>-<goos>-<goarch>[.exe]，前缀由 build tag 决定：
+// 桌面版 oc-manager-*，服务版 oc-manager-server-*（见 variant_desktop.go / variant_server.go）。
 func platformAssetName() (string, error) {
+	switch runtime.GOARCH {
+	case "amd64", "arm64":
+	default:
+		return "", fmt.Errorf("当前平台暂不支持客户端自动更新（%s/%s）", runtime.GOOS, runtime.GOARCH)
+	}
+	var ext string
 	switch runtime.GOOS {
 	case "windows":
-		switch runtime.GOARCH {
-		case "amd64":
-			return "oc-manager-windows-amd64.exe", nil
-		case "arm64":
-			return "oc-manager-windows-arm64.exe", nil
-		}
-	case "linux":
-		switch runtime.GOARCH {
-		case "amd64":
-			return "oc-manager-linux-amd64", nil
-		case "arm64":
-			return "oc-manager-linux-arm64", nil
-		}
-	case "darwin":
-		switch runtime.GOARCH {
-		case "amd64":
-			return "oc-manager-darwin-amd64", nil
-		case "arm64":
-			return "oc-manager-darwin-arm64", nil
-		}
+		ext = ".exe"
+	case "linux", "darwin":
+		ext = ""
+	default:
+		return "", fmt.Errorf("当前平台暂不支持客户端自动更新（%s/%s）", runtime.GOOS, runtime.GOARCH)
 	}
-	return "", fmt.Errorf("当前平台暂不支持客户端自动更新（%s/%s）", runtime.GOOS, runtime.GOARCH)
+	return fmt.Sprintf("%s-%s-%s%s", appAssetPrefix, runtime.GOOS, runtime.GOARCH, ext), nil
 }
 
 // newBinaryName 下载/就绪文件名；Windows 需要 .exe 后缀才能执行 --version 校验。
+// 文件名带变体前缀（appAssetPrefix）：桌面版 oc-manager.new(.exe)、
+// 服务版 oc-manager-server.new(.exe) —— 两版同目录时共用 <exeDir>/.update-oc，
+// 不区分就会把对方的二进制当成自己的更新包。
 func newBinaryName() string {
 	if runtime.GOOS == "windows" {
-		return "oc-manager.new.exe"
+		return appAssetPrefix + ".new.exe"
 	}
-	return "oc-manager.new"
+	return appAssetPrefix + ".new"
 }
 
 // taskTempName 返回某次下载任务专属的临时文件名（带任务代号 gen）。
@@ -105,9 +104,9 @@ func newBinaryName() string {
 // 任务完成后在锁内确认仍是当前任务，才改名为固定的 newBinaryName()。
 func taskTempName(gen uint64) string {
 	if runtime.GOOS == "windows" {
-		return fmt.Sprintf("oc-manager.new.%d.exe", gen)
+		return fmt.Sprintf("%s.new.%d.exe", appAssetPrefix, gen)
 	}
-	return fmt.Sprintf("oc-manager.new.%d", gen)
+	return fmt.Sprintf("%s.new.%d", appAssetPrefix, gen)
 }
 
 // exePath 返回当前运行中的 OC Manager 可执行文件绝对路径。
@@ -150,7 +149,7 @@ func stateFilePath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, updateStateName)
+	return filepath.Join(dir, appAssetPrefix+updateStateNameSuffix)
 }
 
 // ensureLoaded 首次调用时从磁盘恢复状态（幂等）。

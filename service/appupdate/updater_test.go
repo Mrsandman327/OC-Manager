@@ -21,7 +21,11 @@ func TestPlatformAssetName(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		ext = ".exe"
 	}
-	want := fmt.Sprintf("oc-manager-%s-%s%s", runtime.GOOS, runtime.GOARCH, ext)
+	// 用字面前缀（wantAssetPrefix）固定发布资产命名约定，而不是只看推导值
+	if appAssetPrefix != wantAssetPrefix {
+		t.Fatalf("appAssetPrefix = %q, want %q", appAssetPrefix, wantAssetPrefix)
+	}
+	want := fmt.Sprintf("%s-%s-%s%s", wantAssetPrefix, runtime.GOOS, runtime.GOARCH, ext)
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("当前平台不在支持列表")
 	}

@@ -6,7 +6,6 @@ import (
 	iofs "io/fs"
 	"mime"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +21,6 @@ import (
 	"oc-manager/config/omo"
 	"oc-manager/config/provider"
 	"oc-manager/config/skill"
-	"oc-manager/internal/logger"
 	"oc-manager/internal/portable"
 	"oc-manager/internal/reveal"
 	"oc-manager/model"
@@ -36,22 +34,15 @@ import (
 	"oc-manager/service/tunnel"
 	"oc-manager/service/web"
 	"oc-manager/service/workspace"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// App 是 Wails 应用的核心结构体，所有绑定到前端的方法都定义在此。
+// App 是 OC Manager 的核心结构体，所有绑定到前端的方法都定义在此。
+// 桌面版专有字段（Wails 应用引用、文件浏览器独立窗口登记表）放在 desktopState 中，
+// 由 desktop_state_wails.go / desktop_state_server.go 按 build tag 分别提供。
 type App struct {
+	desktopState
 	ctx context.Context
-	app *application.App // v3 应用引用（由 main 注入），供事件/对话框/浏览器调用
 	sm  *skill.Manager
-
-	// 文件浏览器「独立窗口」登记表：Ctrl+Shift+X 隐藏/显示主窗口时需要一并处理。
-	// 这些窗口由 OpenFileBrowserWindow 创建，不在主窗口的父子关系里，
-	// 所以主窗口 Hide/Show 不会自动带上它们。
-	fileBrowserMu   sync.Mutex
-	fileBrowserWins map[*application.WebviewWindow]struct{}
 
 	// 页面 Web 服务访问密码：桌面端设置页保存/修改后写入，启动 Web 服务时使用。
 	// 读写由 webPasswordMu 保护；服务运行中修改会同步生效并使旧会话失效。
@@ -80,41 +71,17 @@ func NewApp() *App {
 	}
 }
 
-// setApplication 注入 v3 应用引用（在 application.New 之后、app.Run 之前由 main 调用）。
-// 同时把桌面事件发射器注入 service 层，供 SSE 事件转发使用。
-func (a *App) setApplication(app *application.App) {
-	a.app = app
-	opencode.SetDesktopEmitter(&eventEmitter{app: app})
-}
-
-// eventEmitter 把 v3 的 Event.Emit 适配为 service 层的 DesktopEmitter 接口。
-type eventEmitter struct {
-	app *application.App
-}
-
-// Emit 实现 opencode.DesktopEmitter：向桌面端（WebView）转发事件。
-func (e *eventEmitter) Emit(name string, data ...any) {
-	e.app.Event.Emit(name, data...)
-}
-
-// ServiceStartup 在应用启动时调用（v3 Service 生命周期，替代 v2 的 OnStartup）。
-func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+// startBackground 执行不依赖桌面窗口的后端启动逻辑。
+// 桌面版由 Wails 的 ServiceStartup 调用，服务版由 main_server 在获取单实例锁后调用。
+func (a *App) startBackground(ctx context.Context) {
 	a.ctx = ctx
 	// 启动工作区管理器：加载已配置的远端节点并在后台探测连接
 	a.getWorkspaceManager()
-	return nil
 }
 
-// emitAppReady 在窗口运行时（页面 DOM）就绪后通知前端开始初始化。
-// 由 main 包在窗口的 WindowRuntimeReady 事件中调用（替代 v2 的 OnDomReady）。
-func (a *App) emitAppReady() {
-	if a.app != nil {
-		a.app.Event.Emit("app-ready")
-	}
-}
-
-// ServiceShutdown 在应用关闭时调用（v3 Service 生命周期，替代 v2 的 OnShutdown），清理资源。
-func (a *App) ServiceShutdown() error {
+// shutdownCleanup 释放后端资源（终端、事件流、页面 Web 服务、工作区管理器）。
+// 桌面版由 Wails 的 ServiceShutdown 调用，服务版由 main_server 在收到退出信号后调用。
+func (a *App) shutdownCleanup() {
 	// 结束所有内嵌终端，避免应用退出后留下无人观察的 shell 进程
 	opencode.PtyCloseAll()
 	// 客户端自更新重启时不要停止 opencode 服务（独立 daemon 继续运行，新实例启动后自动重连）
@@ -124,7 +91,6 @@ func (a *App) ServiceShutdown() error {
 	}
 	a.StopFrontendWeb()
 	a.stopWorkspaceManager()
-	return nil
 }
 
 // ========== 技能在线市场（技能市场 skill 市场） ==========
@@ -431,13 +397,6 @@ func (a *App) RevealInFileManager(path string, isDir bool) error {
 	return reveal.Open(path, isDir)
 }
 
-// OpenURL 用系统默认浏览器打开指定 URL（外部链接统一走这里，避免 WebView 导航离开工作台）。
-func (a *App) OpenURL(url string) {
-	if a.app != nil {
-		_ = a.app.Browser.OpenURL(url)
-	}
-}
-
 // ToggleSkill 切换技能链接状态。
 func (a *App) ToggleSkill(skillPath, skillName string, enable bool) model.ToggleResult {
 	newState, err := a.sm.ToggleSkill(skillPath, skillName, enable)
@@ -701,17 +660,10 @@ func (a *App) OpenDirectoryDialog() string {
 // 单独开一个方法而不是改 OpenDirectoryDialog 的签名：后者还有多处调用，
 // 改签名会让那些入口在 Wails 绑定时需要额外传参。
 func (a *App) OpenDirectoryDialogAt(initialDir string) string {
-	if a.app == nil {
-		return ""
-	}
 	// 起始目录：优先用调用方给的路径；为空时退回可执行文件目录，再退回当前目录
 	start := resolveDialogStartDir(initialDir, "")
-	dir, err := a.app.Dialog.OpenFile().
-		SetTitle("选择工作目录").
-		SetDirectory(start).
-		CanChooseDirectories(true).
-		CanChooseFiles(false).
-		PromptForSingleSelection()
+	// 原生对话框由桌面版实现（desktop_wails.go）；服务版返回空路径（desktop_server.go）
+	dir, err := a.pickDirectory("选择工作目录", start)
 	if err != nil {
 		return ""
 	}
@@ -723,18 +675,11 @@ func (a *App) OpenDirectoryDialogAt(initialDir string) string {
 // 不做大小限制：文件大小校验由 opencode 服务端负责，避免服务端调整后前端重复适配。
 func (a *App) OpenFilesDialog() []model.SelectedFile {
 	out := []model.SelectedFile{}
-	if a.app == nil {
-		return out
-	}
 	// 起始目录：优先用户主目录（选附件比 exe 安装目录更常用），取不到再走通用回退链
 	home, _ := os.UserHomeDir()
 	start := resolveDialogStartDir("", home)
-	paths, err := a.app.Dialog.OpenFile().
-		SetTitle("选择附件").
-		SetDirectory(start).
-		CanChooseFiles(true).
-		CanChooseDirectories(false).
-		PromptForMultipleSelection()
+	// 原生多选对话框由桌面版实现（desktop_wails.go）；服务版返回空（desktop_server.go）
+	paths, err := a.pickFiles("选择附件", start)
 	if err != nil {
 		return out
 	}
@@ -754,101 +699,6 @@ func (a *App) OpenFilesDialog() []model.SelectedFile {
 		})
 	}
 	return out
-}
-
-// OpenFileBrowserWindow 打开独立的文件浏览器窗口（桌面端 Wails 多窗口）。
-// 窗口加载同一份前端资源，通过 URL 参数（?view=filebrowser&root=...&git=1）进入独立窗口模式：
-// 前端启动时检测到该参数即自动全屏打开文件浏览器。浏览器（Web）端由前端直接 window.open 新标签页实现。
-func (a *App) OpenFileBrowserWindow(rootDir string, withGit bool) {
-	logger.Printf("[popout] OpenFileBrowserWindow 被调用: root=%q git=%v appNil=%v", rootDir, withGit, a.app == nil)
-	if a.app == nil || strings.TrimSpace(rootDir) == "" {
-		logger.Printf("[popout] 参数无效（app 为空或 rootDir 为空），跳过创建")
-		return
-	}
-	url := "/?view=filebrowser&root=" + url.QueryEscape(rootDir)
-	if withGit {
-		url += "&git=1"
-	}
-	// 初始尺寸用保守值：窗口创建前拿不到可靠的屏幕信息，若直接按大尺寸创建，
-	// 在 1366×768 这类小屏上会超出屏幕。真正的自适应在 WindowRuntimeReady 之后进行。
-	win := a.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "文件浏览 - " + rootDir,
-		Width:     900,
-		Height:    600,
-		MinWidth:  720,
-		MinHeight: 480,
-		URL:       url,
-		// 独立窗口是单独的 WebView，主窗口的 F12 绑定管不到这里，单独补一份
-		KeyBindings: map[string]func(window application.Window){
-			"F12": func(w application.Window) {
-				w.OpenDevTools()
-			},
-			"ctrl+shift+i": func(w application.Window) {
-				w.OpenDevTools()
-			},
-		},
-	})
-	// 页面就绪后按「该窗口所在屏幕」的工作区调整尺寸并居中，避免小屏超出、大屏过小。
-	// 文件浏览器比主窗口需要更宽的内容区（文件树 + 预览），因此采用更高的宽高占比。
-	win.OnWindowEvent(events.Common.WindowRuntimeReady, func(event *application.WindowEvent) {
-		adaptWindowToScreen(win, 0.85, 0.88, 720, 480, 1800, 1100)
-	})
-	// 登记到独立窗口表：Ctrl+Shift+X 隐藏/显示主窗口时，这些窗口需要一起处理。
-	a.trackFileBrowserWindow(win)
-	logger.Printf("[popout] 窗口已创建: id=%d url=%s", win.ID(), url)
-}
-
-// trackFileBrowserWindow 登记文件浏览器独立窗口，并在窗口关闭时移除。
-// 窗口由 a.app.Window.NewWithOptions 创建，与主窗口没有父子关系，
-// 因此必须自行维护列表，Ctrl+Shift+X 才能同步隐藏/恢复。
-func (a *App) trackFileBrowserWindow(win *application.WebviewWindow) {
-	if win == nil {
-		return
-	}
-	a.fileBrowserMu.Lock()
-	if a.fileBrowserWins == nil {
-		a.fileBrowserWins = make(map[*application.WebviewWindow]struct{})
-	}
-	a.fileBrowserWins[win] = struct{}{}
-	a.fileBrowserMu.Unlock()
-
-	win.OnWindowEvent(events.Common.WindowClosing, func(event *application.WindowEvent) {
-		a.fileBrowserMu.Lock()
-		delete(a.fileBrowserWins, win)
-		a.fileBrowserMu.Unlock()
-	})
-}
-
-// HideFileBrowserWindows 隐藏所有已登记的文件浏览器独立窗口。
-// 由全局快捷键 Ctrl+Shift+X 在隐藏主窗口时调用。
-func (a *App) HideFileBrowserWindows() {
-	a.fileBrowserMu.Lock()
-	wins := make([]*application.WebviewWindow, 0, len(a.fileBrowserWins))
-	for win := range a.fileBrowserWins {
-		wins = append(wins, win)
-	}
-	a.fileBrowserMu.Unlock()
-	for _, win := range wins {
-		// IsVisible 对已销毁窗口返回 false，顺带挡掉「刚关闭、登记还没来得及移除」的窗口：
-		// WebviewWindow.Hide 内部没有销毁检查，对已销毁窗口调用会出问题。
-		if win.IsVisible() {
-			win.Hide()
-		}
-	}
-}
-
-// ShowFileBrowserWindows 恢复所有已登记的文件浏览器独立窗口。
-// 由全局快捷键 Ctrl+Shift+X 在显示主窗口时调用。
-func (a *App) ShowFileBrowserWindows() {
-	a.fileBrowserMu.Lock()
-	wins := make([]*application.WebviewWindow, 0, len(a.fileBrowserWins))
-	for win := range a.fileBrowserWins {
-		wins = append(wins, win)
-	}
-	a.fileBrowserMu.Unlock()
-	for _, win := range wins {
-		win.Show()
-	}
 }
 
 // StartFrontendWeb 启动页面访问服务。
@@ -1188,9 +1038,8 @@ func (a *App) ApplyAppUpdate() model.AppUpdateStatus {
 		// 稍等片刻让前端收到响应并显示“正在重启更新”提示，再退出进程
 		go func() {
 			time.Sleep(350 * time.Millisecond)
-			if a.app != nil {
-				a.app.Quit()
-			}
+			// 桌面版调用 Wails Quit，服务版取消根 context（见 desktop_wails.go / desktop_server.go）
+			a.requestQuit()
 		}()
 	}
 	return st

@@ -1,7 +1,9 @@
+//go:build !server
+
 package main
 
 import (
-	"embed"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,15 +12,13 @@ import (
 
 	"oc-manager/internal/logger"
 	"oc-manager/internal/portable"
+	"oc-manager/internal/singleinstance"
 	"oc-manager/internal/versionutil"
 	"oc-manager/service/filebrowser"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
-
-//go:embed all:frontend/dist
-var assets embed.FS
 
 func main() {
 	// --version：输出纯版本号后立即退出（供客户端自动更新下载后校验 / 替换脚本校验）。
@@ -30,7 +30,12 @@ func main() {
 		}
 	}
 	logger.CreateSysLog()
-	defer logger.Log.Close()
+	// CreateSysLog 失败时 logger.Log 为 nil，defer 里直接调用 Close 会 panic，这里加 nil 保护。
+	defer func() {
+		if logger.Log != nil {
+			_ = logger.Log.Close()
+		}
+	}()
 
 	// 便携数据目录：业务代码通过 portable helper 定位，子进程用 portable.ChildEnvFrom() 注入。
 	// 刻意不改进程级 XDG 环境变量——否则 libibus 找不到 ~/.config/ibus/bus，
@@ -83,6 +88,26 @@ func main() {
 
 	// 回注 v3 应用引用，并同时注入 service 层的事件发射器（SSE 桌面通道使用）。
 	myApp.setApplication(app)
+
+	// 跨形态单实例锁：与纯服务版共用 <exeDir>/agentdatas/runtime/oc-manager.lock。
+	// 放在 application.New 之后：桌面版第二实例会先被 Wails 的 SingleInstance 拦截，
+	// 通知第一实例聚焦窗口后退出；只有「服务版已占用数据目录」时才会在这里失败。
+	instanceLock, err := singleinstance.Acquire(portable.Root())
+	if err != nil {
+		logger.Printf("[singleinstance] 获取实例锁失败: %v", err)
+		if errors.Is(err, singleinstance.ErrAlreadyRunning) {
+			fmt.Fprintln(os.Stderr, "启动失败：已有 OC Manager 实例正在运行（同一数据目录只允许一个实例）。")
+		} else {
+			fmt.Fprintf(os.Stderr, "启动失败：无法获取单实例锁: %v\n", err)
+		}
+		// 这里直接 os.Exit(1)，defer 不会执行：先手动关闭日志，
+		// 保证上面最后一条失败日志已落盘（此时尚未注册 defer instanceLock.Release）。
+		if logger.Log != nil {
+			_ = logger.Log.Close()
+		}
+		os.Exit(1)
+	}
+	defer instanceLock.Release()
 
 	// 初始窗口用保守尺寸，真正的自适应放到 WindowRuntimeReady 之后：
 	// 窗口创建前 app.Screen 的缓存不可靠（GetPrimary 可能为 nil），
